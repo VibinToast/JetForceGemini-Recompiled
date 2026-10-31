@@ -257,6 +257,12 @@ struct LightingSettings {
     std::atomic<int> ray_sky_light{ 0 };     // ... the sky's light (%)
     std::atomic<int> sky_r{ 140 }, sky_g{ 170 }, sky_b{ 220 }; // ... its colour
     std::atomic<int> ray_reflect{ 0 };       // ray-traced reflections on shiny surfaces (specular maps; %), 0 = off
+    std::atomic<int> hifi_exposure{ 100 };   // High Fidelity: exposure on top of the adapted one (%)
+    std::atomic<int> hifi_bloom{ 30 };       // ... bloom from what is brighter than white (%)
+    std::atomic<int> hifi_saturation{ 100 }; // ... colour grade: saturation (%)
+    std::atomic<int> hifi_gamma{ 100 };      // ... gamma (%, 100 = none)
+    std::atomic<int> hifi_lift_r{ 0 }, hifi_lift_g{ 0 }, hifi_lift_b{ 0 };       // ... shadows' tint (%)
+    std::atomic<int> hifi_gain_r{ 100 }, hifi_gain_g{ 100 }, hifi_gain_b{ 100 }; // ... overall tint (%)
     std::atomic<int> ray_reflect_water{ 0 }; // ... on water (%), 0 = off
     std::atomic<int> light_tint{ 0 };        // % the frame's lights on the level take each surface's own colour
     std::atomic<int> facing{ 40 };           // % the level lighting depends on a surface facing its light (0 = as the game)
@@ -333,6 +339,7 @@ const LightOverride* lighting_override_for(uint32_t light); // a game light's ch
 float lighting_flicker(uint32_t seed, int amount, int speed);        // 1 = full, down to 1 - amount
 int lighting_pulse_light();                    // the placed light the tool pulses to show it (-1 = none)
 bool lighting_active();                        // the player's "Modern Lighting" option allows it
+bool hifi_active();                            // the "High Fidelity" option, or JFG_HIFI
 bool ray_tracing_active();                     // ... and the "Ray Tracing" option (every ray-traced feature)
 void lighting_tool_tick(recomp_context* ctx);  // game thread, every tick
 void draw_lighting_tool(recomp_context* ctx);  // game thread, in a UI frame while the tool is open

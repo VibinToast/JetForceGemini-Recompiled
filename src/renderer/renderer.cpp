@@ -1,4 +1,5 @@
 extern "C" int jfg_skip_render_active(void); // src/jfg/jfg_cutscene_skip.cpp
+extern "C" void jfg_read_float_target_option(); // src/jfg/jfg_options.cpp
 extern "C" int jfg_widescreen_active(void);  // src/jfg/jfg_visuals.cpp: the "Widescreen" option of the F9 menu
 extern "C" int jfg_texture_dump_active(void);
 extern "C" void jfg_texture_dump_scene(char* buf, int size); // src/jfg/jfg_texture_packs.cpp: the scene tag of draw_trace.txt
@@ -387,6 +388,9 @@ RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::WindowHandle win
             app->userConfig.graphicsAPI = RT64::UserConfiguration::GraphicsAPI::Automatic;
             break;
     }
+
+    // JFG PORT: High Fidelity's float targets are chosen when RT64 starts, before the port loads its options.
+    jfg_read_float_target_option();
 
     // Set up the RT64 application.
     uint32_t thread_id = 0;

@@ -91,7 +91,7 @@ constexpr uint32_t RDRAM_MASK = 0x007FFFFF;
 constexpr float AIM_REACH = 4000.0f;
 
 // --- settings -----------------------------------------------------------------------------------------------------
-enum class Group { Lights, Shadows, Sun, Surfaces, Characters, Debug };
+enum class Group { Lights, Shadows, Sun, Surfaces, Characters, Hifi, Debug };
 struct Setting {
     const char* key;
     const char* label;
@@ -177,6 +177,18 @@ std::vector<Setting>& settings_table() {
           "How dark shadows from the lights are. 0 is off, as in the game." },
         { "glow_shadow", "Shadows on painted glow (%)", &s.glow_shadow, nullptr, 0, 100, Group::Shadows, false,
           "How much of the torch glow painted into the level a full shadow takes away." },
+        { "hifi_exposure", "Exposure (%)", &s.hifi_exposure, nullptr, 10, 400, Group::Hifi, false,
+          "On top of the exposure the view adapts to by itself." },
+        { "hifi_bloom", "Bloom (%)", &s.hifi_bloom, nullptr, 0, 200, Group::Hifi, false,
+          "Glow from what is brighter than white." },
+        { "hifi_saturation", "Saturation (%)", &s.hifi_saturation, nullptr, 0, 200, Group::Hifi, false, "" },
+        { "hifi_gamma", "Gamma (%)", &s.hifi_gamma, nullptr, 50, 200, Group::Hifi, false, "Over 100 brightens the middle tones." },
+        { "hifi_lift_r", "Lift red (%)", &s.hifi_lift_r, nullptr, -50, 50, Group::Hifi, false, "Tints the shadows." },
+        { "hifi_lift_g", "Lift green (%)", &s.hifi_lift_g, nullptr, -50, 50, Group::Hifi, false, "" },
+        { "hifi_lift_b", "Lift blue (%)", &s.hifi_lift_b, nullptr, -50, 50, Group::Hifi, false, "" },
+        { "hifi_gain_r", "Gain red (%)", &s.hifi_gain_r, nullptr, 0, 200, Group::Hifi, false, "Tints everything." },
+        { "hifi_gain_g", "Gain green (%)", &s.hifi_gain_g, nullptr, 0, 200, Group::Hifi, false, "" },
+        { "hifi_gain_b", "Gain blue (%)", &s.hifi_gain_b, nullptr, 0, 200, Group::Hifi, false, "" },
         { "no_game_shadows", "Game's shadows off", nullptr, &s.no_game_shadows, 0, 1, Group::Shadows, false,
           "Hides the dark blob the game draws under characters and objects." },
         { "shadow_lights", "Lights with shadows", &s.shadow_lights, nullptr, 0, 4, Group::Shadows, true,
@@ -1445,6 +1457,11 @@ bool lighting_active() {
 // The same for ray tracing: JFG_RAY_TRACING=1 / 0 for this session.
 int g_forced_ray_tracing = -1;
 
+bool hifi_active() {
+    static const char* const env = std::getenv("JFG_HIFI");
+    return env != nullptr ? std::atoi(env) != 0 : g.high_fidelity;
+}
+
 bool ray_tracing_active() {
     static bool checked = false;
     if (!checked) {
@@ -1763,6 +1780,7 @@ void draw_lighting_tool(recomp_context* ctx) {
             if (ImGui::BeginTabItem("Characters")) { draw_group(Group::Characters); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Placed lights")) { draw_placed(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Level lights")) { draw_level_lights(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("High Fidelity")) { draw_group(Group::Hifi); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Debug")) {
                 draw_group(Group::Debug);
                 ImGui::TextDisabled("Files: %s, %s", default_path().string().c_str(), level_path(g_level).string().c_str());

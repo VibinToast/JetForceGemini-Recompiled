@@ -49,6 +49,9 @@ extern std::atomic<int> rt64_jfg_debug_shadow; // ...
 extern std::atomic<float> rt64_jfg_facing;     // ...
 extern std::atomic<int> rt64_jfg_unlit_objects; // ...
 extern std::atomic<int> rt64_jfg_ray_shadows;   // ...
+extern std::atomic<int> rt64_jfg_hifi;          // ...
+extern std::atomic<float> rt64_jfg_hifi_exposure, rt64_jfg_hifi_bloom, rt64_jfg_hifi_saturation, rt64_jfg_hifi_gamma;
+extern std::atomic<float> rt64_jfg_hifi_lift[3], rt64_jfg_hifi_gain[3];
 extern std::atomic<float> rt64_jfg_shadows;    // ...
 extern std::atomic<int> rt64_jfg_shadow_lights; // ...
 extern std::atomic<int> rt64_jfg_shadow_size;  // ...
@@ -464,6 +467,17 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     rt64_jfg_facing.store(active ? std::clamp(s.facing.load(), 0, 100) / 100.0f : 0.0f, std::memory_order_relaxed);
     rt64_jfg_unlit_objects.store((mode > 0 && s.unlit_objects.load()) ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_ray_shadows.store((active && ray_tracing_active()) ? 1 : 0, std::memory_order_relaxed); // every ray-traced feature
+    rt64_jfg_hifi.store(hifi_active() ? 1 : 0, std::memory_order_relaxed);
+    rt64_jfg_hifi_exposure.store(s.hifi_exposure.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_bloom.store(s.hifi_bloom.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_saturation.store(s.hifi_saturation.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_gamma.store(s.hifi_gamma.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_lift[0].store(s.hifi_lift_r.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_lift[1].store(s.hifi_lift_g.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_lift[2].store(s.hifi_lift_b.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_gain[0].store(s.hifi_gain_r.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_gain[1].store(s.hifi_gain_g.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_gain[2].store(s.hifi_gain_b.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_shadows.store(active ? std::clamp(s.shadows.load(), 0, 100) / 100.0f : 0.0f, std::memory_order_relaxed);
     rt64_jfg_shadow_lights.store(std::clamp(s.shadow_lights.load(), 0, 4), std::memory_order_relaxed);
     rt64_jfg_shadow_size.store(std::clamp(s.shadow_size.load(), 128, 2048), std::memory_order_relaxed);

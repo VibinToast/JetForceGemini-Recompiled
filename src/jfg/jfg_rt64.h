@@ -35,5 +35,6 @@ extern std::atomic<float> rt64_jfg_fog_end;
 extern std::atomic<float> rt64_jfg_fog_density;
 extern std::atomic<uint32_t> rt64_jfg_fog_color;
 extern std::atomic<int> rt64_jfg_vignette;
+extern std::atomic<int> rt64_jfg_float_wanted; // High Fidelity, read once when the renderer starts
 extern std::atomic<float> rt64_jfg_vignette_strength;
 extern std::atomic<float> rt64_jfg_vignette_size;
