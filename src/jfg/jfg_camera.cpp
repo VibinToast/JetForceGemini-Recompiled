@@ -2,10 +2,12 @@
 // view, the boss-fight camera turn and the fly camera (F7). What moves it (sticks, mouse) is in jfg_controls.cpp.
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "jfg_api.h"
 #include "jfg_fields.h"
@@ -18,6 +20,74 @@ namespace jfg {
 
 FlyCamera g_fly;
 std::atomic<bool> g_fly_toggle_request{ false }; // F10 > Tools > Fly Camera (UI thread)
+
+// --- test orbit ------------------------------------------------------------------------------------------------------
+// JFG_DEBUG_ORBIT="<start secs>,<x>,<y>,<z>,<radius>,<height>,<stops>,<secs per stop>[;<x>,<y>,<z>,<radius>,<height>,<stops>,<secs per stop>...]":
+// from <start secs> the fly camera looks at the point from <stops> angles spread round a circle, ring after ring, then
+// stays on the last stop. <stops> 0 orbits without stopping, one turn in <secs per stop>. Each new stop is logged
+// ("[orbit] ring R stop S") so a test run can time its captures. Never touches input.
+struct OrbitRing { float x, y, z, radius, height; int stops; float secs; };
+
+static const std::vector<OrbitRing>& orbit_rings(float& start) {
+    static float start_secs = 0.0f;
+    static const std::vector<OrbitRing> rings = [] {
+        std::vector<OrbitRing> out;
+        const char* s = std::getenv("JFG_DEBUG_ORBIT");
+        if (s == nullptr) return out;
+        int used = 0;
+        if (std::sscanf(s, "%f,%n", &start_secs, &used) != 1) return out;
+        s += used;
+        OrbitRing r{};
+        while (std::sscanf(s, "%f,%f,%f,%f,%f,%d,%f", &r.x, &r.y, &r.z, &r.radius, &r.height, &r.stops, &r.secs) == 7) {
+            out.push_back(r);
+            s = std::strchr(s, ';');
+            if (s == nullptr) break;
+            s++;
+        }
+        return out;
+    }();
+    start = start_secs;
+    return rings;
+}
+
+// Places the fly camera for this tick; turns it on once it is time. False when no orbit is running.
+static bool orbit_tick(bool in_game) {
+    float start = 0.0f;
+    const std::vector<OrbitRing>& rings = orbit_rings(start);
+    if (rings.empty()) return false;
+    static const auto t0 = std::chrono::steady_clock::now();
+    float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count() - start;
+    if (t < 0.0f) return false;
+    if (in_game && !g_fly.active) { g_fly.active = true; g_fly.started = false; }
+    size_t ring = 0;
+    for (; ring + 1 < rings.size(); ring++) {
+        const float secs = rings[ring].stops > 0 ? rings[ring].stops * rings[ring].secs : rings[ring].secs;
+        if (t < secs) break;
+        t -= secs;
+    }
+    const OrbitRing& r = rings[ring];
+    float turn;
+    int stop = 0;
+    if (r.stops > 0) {
+        stop = std::min((int)(t / r.secs), r.stops - 1);
+        turn = (float)stop / (float)r.stops;
+    }
+    else turn = t / r.secs;
+    static int logged_ring = -1, logged_stop = -1;
+    if (g_fly.active && ((int)ring != logged_ring || stop != logged_stop)) {
+        logged_ring = (int)ring; logged_stop = stop;
+        std::fprintf(stderr, "[orbit] ring %d stop %d\n", logged_ring, logged_stop);
+    }
+    const float angle = turn * 2.0f * PI_F;
+    g_fly.x = r.x + std::sin(angle) * r.radius;
+    g_fly.y = r.y + r.height;
+    g_fly.z = r.z + std::cos(angle) * r.radius;
+    // Forward is (sin heading cos pitch, -sin pitch, cos heading cos pitch), see fly_camera_tick.
+    const float dx = r.x - g_fly.x, dy = r.y - g_fly.y, dz = r.z - g_fly.z;
+    g_fly.heading = wrap_angle(std::atan2(dx, dz));
+    g_fly.pitch = std::atan2(-dy, std::sqrt(dx * dx + dz * dz));
+    return true;
+}
 
 // --- fly camera ------------------------------------------------------------------------------------------------------
 // Game thread, right after joyRead (from jfg_camera_controls). Returns true while the fly camera is on: it then owns
@@ -35,6 +105,7 @@ bool fly_camera_tick(recomp_context* ctx) {
         g_fly.started = false;
         std::fprintf(stderr, "[jfg] fly camera %s\n", g_fly.active ? "on" : "off");
     }
+    orbit_tick(g_rdram != nullptr && rd32(ADDR_mainGameMode) == 0 && rd8(ADDR_pauseMode) == 0 && player_object(ctx) != 0);
     if (!g_fly.active) { show_hud(); return false; }
     if (g_rdram == nullptr || rd32(ADDR_mainGameMode) != 0 || rd8(ADDR_pauseMode) != 0 || player_object(ctx) == 0) {
         // left the game proper (front end, pause menu, loading): the fly camera switches off
@@ -78,6 +149,7 @@ bool fly_camera_tick(recomp_context* ctx) {
     g_fly.x += (sh * cp * f - ch * r) * speed;
     g_fly.y += (-sp * f + up) * speed;
     g_fly.z += (ch * cp * f + sh * r) * speed;
+    orbit_tick(true); // an orbit overrides whatever the sticks did
     static const bool log = std::getenv("JFG_DEBUG_PLAYER") != nullptr;
     if (log && (g_tick_count % 10) == 0) std::fprintf(stderr, "[fly] pos %.0f %.0f %.0f heading %.0f pitch %.0f stick %.2f %.2f buttons %04X\n", g_fly.x, g_fly.y, g_fly.z, g_fly.heading * 180 / PI_F, g_fly.pitch * 180 / PI_F, lx, ly, buttons);
     return true;
