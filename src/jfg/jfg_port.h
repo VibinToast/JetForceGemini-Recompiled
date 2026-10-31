@@ -257,6 +257,7 @@ struct LightingSettings {
     std::atomic<int> ray_sky_light{ 0 };     // ... the sky's light (%)
     std::atomic<int> sky_r{ 140 }, sky_g{ 170 }, sky_b{ 220 }; // ... its colour
     std::atomic<int> ray_reflect{ 0 };       // ray-traced reflections on shiny surfaces (specular maps; %), 0 = off
+    std::atomic<bool> hifi_materials{ true }; // High Fidelity: material maps and physically based shine
     std::atomic<int> hifi_exposure{ 100 };   // High Fidelity: exposure on top of the adapted one (%)
     std::atomic<int> hifi_bloom{ 30 };       // ... bloom from what is brighter than white (%)
     std::atomic<int> hifi_saturation{ 100 }; // ... colour grade: saturation (%)

@@ -699,12 +699,15 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     params[12] = std::clamp(s.detail_characters.load(), 0, 200) / 100.0f;
     params[13] = s.sun_shadows.load() ? 1.0f : 0.0f;
     params[14] = (float)std::clamp(s.sun_shadow_area.load(), 250, 8000);
-    params[15] = (on && s.normal_maps.load()) ? std::clamp(s.normal_strength.load(), 0, 200) / 100.0f : 0.0f;
+    // High Fidelity's materials count whatever the level's own map settings say (JFG_HIFI_MATERIALS=0 for comparing).
+    static const char* const hifi_materials_env = std::getenv("JFG_HIFI_MATERIALS");
+    const bool hifi_maps = on && hifi_active() && s.hifi_materials.load() && (hifi_materials_env == nullptr || std::atoi(hifi_materials_env) != 0);
+    params[15] = hifi_maps ? 1.0f : (on && s.normal_maps.load()) ? std::clamp(s.normal_strength.load(), 0, 200) / 100.0f : 0.0f;
     params[16] = s.smooth_surfaces.load() ? 1.0f : 0.0f;
     params[17] = on ? s.shine_characters.load() / 100.0f : 0.0f;
     params[18] = (float)std::clamp(s.sharpness_characters.load(), 1, 256);
     params[19] = (on && s.emission_maps.load()) ? std::clamp(s.glow.load(), 0, 200) / 100.0f : 0.0f;
-    params[20] = (on && s.specular_maps.load()) ? std::clamp(s.specular_strength.load(), 0, 200) / 100.0f : 0.0f;
+    params[20] = hifi_maps ? 1.0f : (on && s.specular_maps.load()) ? std::clamp(s.specular_strength.load(), 0, 200) / 100.0f : 0.0f;
     params[21] = on ? std::clamp(s.light_tint.load(), 0, 100) / 100.0f : 0.0f;
     params[22] = (float)std::clamp(s.ray_light_size.load(), 0, 100);
     params[23] = std::clamp(s.ray_sun_softness.load(), 0, 100) / 10.0f * 3.14159265f / 180.0f;

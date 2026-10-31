@@ -177,6 +177,8 @@ std::vector<Setting>& settings_table() {
           "How dark shadows from the lights are. 0 is off, as in the game." },
         { "glow_shadow", "Shadows on painted glow (%)", &s.glow_shadow, nullptr, 0, 100, Group::Shadows, false,
           "How much of the torch glow painted into the level a full shadow takes away." },
+        { "hifi_materials", "Materials", nullptr, &s.hifi_materials, 0, 1, Group::Hifi, false,
+          "Normal, parallax and roughness maps with physically based shine, for the textures that have them. Off: as without High Fidelity." },
         { "hifi_exposure", "Exposure (%)", &s.hifi_exposure, nullptr, 10, 400, Group::Hifi, false,
           "On top of the exposure the view adapts to by itself." },
         { "hifi_bloom", "Bloom (%)", &s.hifi_bloom, nullptr, 0, 200, Group::Hifi, false,
@@ -1451,7 +1453,7 @@ bool lighting_active() {
         if (std::getenv("JFG_PIXEL_LIGHTS") != nullptr) g_forced_lighting = 1;
         if (const char* env = std::getenv("JFG_MODERN_LIGHTING")) g_forced_lighting = (std::atoi(env) != 0) ? 1 : 0; // 0: off
     }
-    return (g_forced_lighting >= 0) ? (g_forced_lighting != 0) : g.modern_lighting;
+    return (g_forced_lighting >= 0) ? (g_forced_lighting != 0) : (g.modern_lighting || hifi_active()); // High Fidelity builds on it
 }
 
 // The same for ray tracing: JFG_RAY_TRACING=1 / 0 for this session.
