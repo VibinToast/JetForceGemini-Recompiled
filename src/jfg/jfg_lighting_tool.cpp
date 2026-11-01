@@ -91,7 +91,7 @@ constexpr uint32_t RDRAM_MASK = 0x007FFFFF;
 constexpr float AIM_REACH = 4000.0f;
 
 // --- settings -----------------------------------------------------------------------------------------------------
-enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiGrass, Debug };
+enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiGrass, HifiWater, Debug };
 struct Setting {
     const char* key;
     const char* label;
@@ -211,6 +211,22 @@ std::vector<Setting>& settings_table() {
           "How far from a character or object grass starts to bend away. 0: it doesn't bend." },
         { "hifi_grass_push_strength", "Push strength (%)", &s.hifi_grass_push_strength, nullptr, 0, 300, Group::HifiGrass, false,
           "How far over the grass bends at a given distance." },
+        { "hifi_water", "Water", nullptr, &s.hifi_water, 0, 1, Group::HifiWater, false,
+          "See-through surfaces of the level that face up become real water. Off: the game's own water." },
+        { "hifi_water_ripple", "Ripples (%)", &s.hifi_water_ripple, nullptr, 0, 300, Group::HifiWater, false, "How choppy the surface is." },
+        { "hifi_water_speed", "Ripple speed (%)", &s.hifi_water_speed, nullptr, 0, 300, Group::HifiWater, false, "They also follow the Sky page's wind." },
+        { "hifi_water_clarity", "Clarity (units)", &s.hifi_water_clarity, nullptr, 10, 1000, Group::HifiWater, false,
+          "How far you see into it before its colour takes over." },
+        { "hifi_water_r", "Deep colour: red (%)", &s.hifi_water_r, nullptr, 0, 100, Group::HifiWater, false, "" },
+        { "hifi_water_g", "Deep colour: green (%)", &s.hifi_water_g, nullptr, 0, 100, Group::HifiWater, false, "" },
+        { "hifi_water_b", "Deep colour: blue (%)", &s.hifi_water_b, nullptr, 0, 100, Group::HifiWater, false, "" },
+        { "hifi_water_game", "The game's colour in it (%)", &s.hifi_water_game, nullptr, 0, 100, Group::HifiWater, false,
+          "How much the game's own water texture shows. It swaps between pictures as it animates, so 0 leaves only the new surface." },
+        { "hifi_water_refract", "Refraction (%)", &s.hifi_water_refract, nullptr, 0, 300, Group::HifiWater, false, "How much ripples bend what is under the water." },
+        { "hifi_water_reflect", "Reflections (%)", &s.hifi_water_reflect, nullptr, 0, 200, Group::HifiWater, false, "" },
+        { "hifi_water_foam", "Foam (%)", &s.hifi_water_foam, nullptr, 0, 300, Group::HifiWater, false, "How wide it is at the shore." },
+        { "hifi_water_caustics", "Caustics (%)", &s.hifi_water_caustics, nullptr, 0, 300, Group::HifiWater, false, "Moving light on the ground under the water." },
+        { "hifi_water_glints", "Sun glints (%)", &s.hifi_water_glints, nullptr, 0, 300, Group::HifiWater, false, "" },
         { "hifi_game_sky", "Keep the game's sky", nullptr, &s.hifi_game_sky, 0, 1, Group::HifiSky, false,
           "This level keeps its painted sky instead of the new one." },
         { "hifi_clouds", "Cloud cover (%)", &s.hifi_clouds, nullptr, 0, 100, Group::HifiSky, false,
@@ -1856,6 +1872,7 @@ void draw_lighting_tool(recomp_context* ctx) {
                     if (ImGui::BeginTabItem("Sun")) { draw_group(Group::HifiSun); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Sky")) { draw_group(Group::HifiSky); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Grass")) { draw_group(Group::HifiGrass); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Water")) { draw_group(Group::HifiWater); ImGui::EndTabItem(); }
                     ImGui::EndTabBar();
                 }
                 ImGui::EndTabItem();

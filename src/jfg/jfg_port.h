@@ -276,6 +276,9 @@ struct LightingSettings {
     std::atomic<int> hifi_sky_r{ 100 }, hifi_sky_g{ 100 }, hifi_sky_b{ 100 };
     std::atomic<bool> hifi_grass{ true };    // ... grass and flowers
     std::atomic<int> hifi_grass_density{ 100 }, hifi_grass_dry{ 3 }, hifi_grass_height{ 100 }, hifi_grass_reach{ 1300 }, hifi_grass_bright{ 100 }, hifi_flowers{ 2 }, hifi_grass_push_radius{ 42 }, hifi_grass_push_strength{ 100 };
+    std::atomic<bool> hifi_water{ true };    // ... water: ripples, refraction, colour by depth, foam, caustics and glints
+    std::atomic<int> hifi_water_ripple{ 100 }, hifi_water_speed{ 100 }, hifi_water_clarity{ 400 }, hifi_water_r{ 8 }, hifi_water_g{ 42 }, hifi_water_b{ 45 }, hifi_water_game{ 0 };
+    std::atomic<int> hifi_water_refract{ 100 }, hifi_water_reflect{ 100 }, hifi_water_foam{ 100 }, hifi_water_caustics{ 100 }, hifi_water_glints{ 100 };
     std::atomic<int> hifi_sun{ 200 };        // ... the sun in linear light (%)
     std::atomic<int> hifi_sky{ 60 };         // ... the sky's light (%)
     std::atomic<int> hifi_ambient{ 60 };     // ... how much of the level's painted colours stay as ambient (%)
