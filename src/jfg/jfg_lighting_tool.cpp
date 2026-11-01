@@ -1213,6 +1213,12 @@ void draw_picked_texture() {
         if (kinds & 4) has += " emission";
         ImGui::SameLine();
         ImGui::TextDisabled("maps:%s", has.empty() ? " none" : has.c_str());
+        int grass_mode = hifi_grass_mode(hash);
+        ImGui::SetNextItemWidth(200.0f);
+        if (ImGui::Combo("Grass on this texture", &grass_mode, "None\0By the ground's colours\0Always thick\0")) {
+            set_hifi_grass_mode(hash, grass_mode);
+        }
+        help("High Fidelity's grass, on this texture in every level, saved as you choose. By the ground's colours: thick where the level paints the ground green, rare dry clumps elsewhere. Always thick: for ground whose green is in the texture itself.");
         if (ImGui::SmallButton("Copy _e.png name")) {
             ImGui::SetClipboardText((std::string(text) + "_e.png").c_str());
             say(std::string("Copied ") + text + "_e.png");
@@ -1818,7 +1824,6 @@ void draw_lighting_tool(recomp_context* ctx) {
             static const char* first_tab = std::getenv("JFG_LIGHTING_TAB");
             const bool open_surfaces = first_tab != nullptr && std::strcmp(first_tab, "Surfaces") == 0 && ImGui::GetFrameCount() < 120;
             const bool open_glow = g_open_glow_tab;
-            g_open_glow_tab = false;
             if (ImGui::BeginTabItem("Lighting")) {
                 if (ImGui::BeginTabBar("lighting_pages")) {
                     if (ImGui::BeginTabItem("Lights")) { draw_group(Group::Lights); ImGui::EndTabItem(); }
@@ -1837,6 +1842,7 @@ void draw_lighting_tool(recomp_context* ctx) {
                     if (ImGui::BeginTabItem("Characters")) { draw_group(Group::Characters); ImGui::EndTabItem(); }
                     ImGui::EndTabBar();
                 }
+                g_open_glow_tab = false; // only once the page's own row has seen it
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("High Fidelity")) {

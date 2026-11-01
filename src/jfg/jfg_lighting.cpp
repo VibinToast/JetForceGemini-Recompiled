@@ -26,6 +26,8 @@
 #include <mutex>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -55,7 +57,7 @@ extern std::atomic<float> rt64_jfg_hifi_lift[3], rt64_jfg_hifi_gain[3];
 extern std::atomic<float> rt64_jfg_hifi_sun, rt64_jfg_hifi_sky, rt64_jfg_hifi_ambient;
 extern std::atomic<int> rt64_jfg_hifi_sky_on;
 extern std::atomic<float> rt64_jfg_hifi_grass[7];
-void rt64_jfg_grass_set_textures(const std::vector<uint64_t>& hashes); // lib/rt64
+void rt64_jfg_grass_set_textures(const std::vector<uint64_t>& hashes, const std::vector<uint64_t>& always_thick); // lib/rt64
 extern std::atomic<float> rt64_jfg_hifi_sky_params[11];
 extern std::atomic<float> rt64_jfg_hifi_clouds, rt64_jfg_hifi_cloud_thickness, rt64_jfg_hifi_wind, rt64_jfg_hifi_wind_dir, rt64_jfg_hifi_cloud_shadows;
 extern std::atomic<float> rt64_jfg_hifi_detail, rt64_jfg_hifi_parallax, rt64_jfg_hifi_occlusion, rt64_jfg_hifi_shine;
@@ -65,6 +67,58 @@ extern std::atomic<int> rt64_jfg_shadow_size;  // ...
 extern std::atomic<float> rt64_jfg_level_ambient; // ...
 
 namespace jfg {
+
+// Which textures grass grows on: hifi_grass.txt in the lighting folder, one hash a line, " thick" after it for grass
+// that grows thick whatever the ground's colours (the Textures tab sets them).
+static std::mutex g_grass_mutex;
+static std::map<uint64_t, int> g_grass_textures; // 1: by the ground's colours, 2: always thick
+
+static std::string grass_file() {
+    const char* dir = std::getenv("JFG_LIGHTING_DIR");
+    return (dir != nullptr ? std::string(dir) : std::string("lighting")) + "/hifi_grass.txt";
+}
+
+static void grass_send() {
+    std::vector<uint64_t> hashes, thick;
+    for (const auto& [hash, mode] : g_grass_textures) {
+        hashes.push_back(hash);
+        if (mode == 2) thick.push_back(hash);
+    }
+    rt64_jfg_grass_set_textures(hashes, thick);
+}
+
+int hifi_grass_mode(uint64_t hash) {
+    std::lock_guard<std::mutex> lock(g_grass_mutex);
+    static bool read = false;
+    if (!read) {
+        read = true;
+        if (FILE* f = std::fopen(grass_file().c_str(), "r")) {
+            char line[64];
+            while (std::fgets(line, sizeof(line), f) != nullptr) {
+                const uint64_t h = std::strtoull(line, nullptr, 16);
+                if (h != 0) g_grass_textures[h] = (std::strstr(line, "thick") != nullptr) ? 2 : 1;
+            }
+            std::fclose(f);
+        }
+        grass_send();
+    }
+    const auto found = g_grass_textures.find(hash);
+    return (found != g_grass_textures.end()) ? found->second : 0;
+}
+
+void set_hifi_grass_mode(uint64_t hash, int mode) {
+    hifi_grass_mode(0);
+    std::lock_guard<std::mutex> lock(g_grass_mutex);
+    if (mode == 0) g_grass_textures.erase(hash);
+    else g_grass_textures[hash] = mode;
+    if (FILE* f = std::fopen(grass_file().c_str(), "w")) {
+        for (const auto& [h, m] : g_grass_textures) {
+            std::fprintf(f, "%016llx%s\n", (unsigned long long)h, (m == 2) ? " thick" : "");
+        }
+        std::fclose(f);
+    }
+    grass_send();
+}
 
 void jfg_log_line(const char* file, const char* text); // jfg_diagnostics.cpp
 
@@ -486,22 +540,7 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
         for (int i = 0; i < 11; i++) rt64_jfg_hifi_sky_params[i].store(sky_params[i], std::memory_order_relaxed);
     }
     {
-        // Which textures grass grows on: one hash a line in hifi_grass.txt, in the lighting folder (read once).
-        static bool grass_read = false;
-        if (!grass_read) {
-            grass_read = true;
-            const char* dir = std::getenv("JFG_LIGHTING_DIR");
-            std::vector<uint64_t> hashes;
-            if (FILE* f = std::fopen(((dir != nullptr ? std::string(dir) : std::string("lighting")) + "/hifi_grass.txt").c_str(), "r")) {
-                char line[64];
-                while (std::fgets(line, sizeof(line), f) != nullptr) {
-                    const uint64_t h = std::strtoull(line, nullptr, 16);
-                    if (h != 0) hashes.push_back(h);
-                }
-                std::fclose(f);
-            }
-            rt64_jfg_grass_set_textures(hashes);
-        }
+        hifi_grass_mode(0); // reads the list the first time
         const float grass_params[7] = { s.hifi_grass.load() ? 1.0f : 0.0f, s.hifi_grass_density.load() / 100.0f, s.hifi_grass_dry.load() / 100.0f, s.hifi_grass_height.load() / 100.0f,
             (float)s.hifi_grass_reach.load(), s.hifi_grass_bright.load() / 100.0f, s.hifi_flowers.load() / 100.0f };
         for (int i = 0; i < 7; i++) rt64_jfg_hifi_grass[i].store(grass_params[i], std::memory_order_relaxed);

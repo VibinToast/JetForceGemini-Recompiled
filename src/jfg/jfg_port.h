@@ -16,6 +16,8 @@
 #include "jfg_game.h"
 
 namespace jfg {
+int hifi_grass_mode(uint64_t hash);                  // High Fidelity's grass on a texture: 0 none, 1 by the ground's colours, 2 always thick (jfg_lighting.cpp)
+void set_hifi_grass_mode(uint64_t hash, int mode);   // ... and saved in lighting/hifi_grass.txt
 
 // --- jfg_tick.cpp ------------------------------------------------------------------------------------------------
 extern bool g_story_skip_pending; // START in the story intro: go to character select at the next tick
