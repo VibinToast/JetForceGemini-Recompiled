@@ -1812,26 +1812,44 @@ void draw_lighting_tool(recomp_context* ctx) {
         ImGui::Separator();
         draw_presets();
         ImGui::Separator();
-        if (ImGui::BeginTabBar("lighting_tabs")) {
-            if (ImGui::BeginTabItem("Lights")) { draw_group(Group::Lights); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Shadows")) { draw_group(Group::Shadows); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Directional")) { draw_group(Group::Sun); ImGui::EndTabItem(); }
+        // Two rows: a section, then its pages, so every page shows without scrolling the tabs.
+        if (ImGui::BeginTabBar("lighting_sections")) {
             // Test switch: JFG_LIGHTING_TAB=<tab name> shows that tab first (scripted runs).
             static const char* first_tab = std::getenv("JFG_LIGHTING_TAB");
-            auto tab_flags = [](const char* name) {
-                return (first_tab != nullptr && std::strcmp(first_tab, name) == 0 && ImGui::GetFrameCount() < 120) ? ImGuiTabItemFlags_SetSelected : 0;
-            };
-            if (ImGui::BeginTabItem("Surfaces", nullptr, tab_flags("Surfaces"))) { draw_surfaces(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Textures", nullptr, g_open_glow_tab ? ImGuiTabItemFlags_SetSelected : 0)) { draw_textures(); ImGui::EndTabItem(); }
+            const bool open_surfaces = first_tab != nullptr && std::strcmp(first_tab, "Surfaces") == 0 && ImGui::GetFrameCount() < 120;
+            const bool open_glow = g_open_glow_tab;
             g_open_glow_tab = false;
-            if (ImGui::BeginTabItem("Characters")) { draw_group(Group::Characters); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Placed lights")) { draw_placed(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Level lights")) { draw_level_lights(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("HF Image")) { draw_group(Group::HifiImage); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("HF Materials")) { draw_group(Group::HifiMaterials); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("HF Sun")) { draw_group(Group::HifiSun); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("HF Sky")) { draw_group(Group::HifiSky); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("HF Grass")) { draw_group(Group::HifiGrass); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Lighting")) {
+                if (ImGui::BeginTabBar("lighting_pages")) {
+                    if (ImGui::BeginTabItem("Lights")) { draw_group(Group::Lights); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Shadows")) { draw_group(Group::Shadows); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Directional")) { draw_group(Group::Sun); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Placed")) { draw_placed(); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Level lights")) { draw_level_lights(); ImGui::EndTabItem(); }
+                    ImGui::EndTabBar();
+                }
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Objects", nullptr, (open_surfaces || open_glow) ? ImGuiTabItemFlags_SetSelected : 0)) {
+                if (ImGui::BeginTabBar("object_pages")) {
+                    if (ImGui::BeginTabItem("Surfaces", nullptr, open_surfaces ? ImGuiTabItemFlags_SetSelected : 0)) { draw_surfaces(); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Textures", nullptr, open_glow ? ImGuiTabItemFlags_SetSelected : 0)) { draw_textures(); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Characters")) { draw_group(Group::Characters); ImGui::EndTabItem(); }
+                    ImGui::EndTabBar();
+                }
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("High Fidelity")) {
+                if (ImGui::BeginTabBar("hifi_pages")) {
+                    if (ImGui::BeginTabItem("Image")) { draw_group(Group::HifiImage); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Materials")) { draw_group(Group::HifiMaterials); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Sun")) { draw_group(Group::HifiSun); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Sky")) { draw_group(Group::HifiSky); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Grass")) { draw_group(Group::HifiGrass); ImGui::EndTabItem(); }
+                    ImGui::EndTabBar();
+                }
+                ImGui::EndTabItem();
+            }
             if (ImGui::BeginTabItem("Debug")) {
                 draw_group(Group::Debug);
                 ImGui::TextDisabled("Files: %s, %s", default_path().string().c_str(), level_path(g_level).string().c_str());
