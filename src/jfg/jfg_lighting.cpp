@@ -53,6 +53,7 @@ extern std::atomic<int> rt64_jfg_hifi;          // ...
 extern std::atomic<float> rt64_jfg_hifi_exposure, rt64_jfg_hifi_bloom, rt64_jfg_hifi_saturation, rt64_jfg_hifi_gamma;
 extern std::atomic<float> rt64_jfg_hifi_lift[3], rt64_jfg_hifi_gain[3];
 extern std::atomic<float> rt64_jfg_hifi_sun, rt64_jfg_hifi_sky, rt64_jfg_hifi_ambient;
+extern std::atomic<float> rt64_jfg_hifi_detail, rt64_jfg_hifi_parallax, rt64_jfg_hifi_occlusion, rt64_jfg_hifi_shine;
 extern std::atomic<float> rt64_jfg_shadows;    // ...
 extern std::atomic<int> rt64_jfg_shadow_lights; // ...
 extern std::atomic<int> rt64_jfg_shadow_size;  // ...
@@ -471,6 +472,10 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     rt64_jfg_hifi.store(hifi_active() ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_hifi_exposure.store(s.hifi_exposure.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_sun.store(s.hifi_sun.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_detail.store(s.hifi_detail.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_parallax.store(s.hifi_parallax.load() / 10.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_occlusion.store(s.hifi_occlusion.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_shine.store(s.hifi_shine.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_sky.store(s.hifi_sky.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_ambient.store(s.hifi_ambient.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_bloom.store(s.hifi_bloom.load() / 100.0f, std::memory_order_relaxed);
@@ -706,7 +711,7 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     // High Fidelity's materials count whatever the level's own map settings say (JFG_HIFI_MATERIALS=0 for comparing).
     static const char* const hifi_materials_env = std::getenv("JFG_HIFI_MATERIALS");
     const bool hifi_maps = on && hifi_active() && s.hifi_materials.load() && (hifi_materials_env == nullptr || std::atoi(hifi_materials_env) != 0);
-    params[15] = hifi_maps ? 1.0f : (on && s.normal_maps.load()) ? std::clamp(s.normal_strength.load(), 0, 200) / 100.0f : 0.0f;
+    params[15] = hifi_maps ? std::clamp(s.hifi_normals.load(), 0, 200) / 100.0f : (on && s.normal_maps.load()) ? std::clamp(s.normal_strength.load(), 0, 200) / 100.0f : 0.0f;
     params[16] = s.smooth_surfaces.load() ? 1.0f : 0.0f;
     params[17] = on ? s.shine_characters.load() / 100.0f : 0.0f;
     params[18] = (float)std::clamp(s.sharpness_characters.load(), 1, 256);

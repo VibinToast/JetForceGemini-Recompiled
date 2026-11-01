@@ -258,6 +258,11 @@ struct LightingSettings {
     std::atomic<int> sky_r{ 140 }, sky_g{ 170 }, sky_b{ 220 }; // ... its colour
     std::atomic<int> ray_reflect{ 0 };       // ray-traced reflections on shiny surfaces (specular maps; %), 0 = off
     std::atomic<bool> hifi_materials{ true }; // High Fidelity: material maps and physically based shine
+    std::atomic<int> hifi_normals{ 50 };     // ... how strong the material maps' bumps are (%)
+    std::atomic<int> hifi_detail{ 25 };      // ... how much of the surface detail from a texture's brightness stays (%)
+    std::atomic<int> hifi_parallax{ 15 };    // ... parallax depth (tenths of a world unit)
+    std::atomic<int> hifi_occlusion{ 50 };   // ... the material maps' occlusion (%)
+    std::atomic<int> hifi_shine{ 100 };      // ... physically based shine (%)
     std::atomic<int> hifi_sun{ 200 };        // ... the sun in linear light (%)
     std::atomic<int> hifi_sky{ 60 };         // ... the sky's light (%)
     std::atomic<int> hifi_ambient{ 60 };     // ... how much of the level's painted colours stay as ambient (%)
