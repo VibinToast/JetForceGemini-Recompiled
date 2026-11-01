@@ -263,6 +263,15 @@ struct LightingSettings {
     std::atomic<int> hifi_parallax{ 15 };    // ... parallax depth (tenths of a world unit)
     std::atomic<int> hifi_occlusion{ 50 };   // ... the material maps' occlusion (%)
     std::atomic<int> hifi_shine{ 100 };      // ... physically based shine (%)
+    std::atomic<bool> hifi_game_sky{ false }; // ... keep the game's own sky on this level
+    std::atomic<int> hifi_clouds{ 45 };      // ... how much of the sky has cloud (%)
+    std::atomic<int> hifi_cloud_height{ 2800 }; // ... how thick the cloud layer is (world units)
+    std::atomic<int> hifi_wind{ 60 };        // ... wind speed for the clouds (world units a second)
+    std::atomic<int> hifi_wind_dir{ 35 };    // ... where it blows (degrees)
+    std::atomic<int> hifi_cloud_shadows{ 70 }; // ... how dark cloud shadows are (%)
+    std::atomic<int> hifi_sky_bright{ 100 }, hifi_horizon{ 7 }, hifi_cloud_base{ 7000 }, hifi_cloud_size{ 100 }; // ... the sky's look
+    std::atomic<int> hifi_cloud_bright{ 100 }, hifi_cloud_density{ 100 }, hifi_sun_disc{ 100 }, hifi_cloud_soft{ 30 };
+    std::atomic<int> hifi_sky_r{ 100 }, hifi_sky_g{ 100 }, hifi_sky_b{ 100 };
     std::atomic<int> hifi_sun{ 200 };        // ... the sun in linear light (%)
     std::atomic<int> hifi_sky{ 60 };         // ... the sky's light (%)
     std::atomic<int> hifi_ambient{ 60 };     // ... how much of the level's painted colours stay as ambient (%)

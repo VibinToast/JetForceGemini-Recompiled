@@ -91,7 +91,7 @@ constexpr uint32_t RDRAM_MASK = 0x007FFFFF;
 constexpr float AIM_REACH = 4000.0f;
 
 // --- settings -----------------------------------------------------------------------------------------------------
-enum class Group { Lights, Shadows, Sun, Surfaces, Characters, Hifi, Debug };
+enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, Debug };
 struct Setting {
     const char* key;
     const char* label;
@@ -177,38 +177,58 @@ std::vector<Setting>& settings_table() {
           "How dark shadows from the lights are. 0 is off, as in the game." },
         { "glow_shadow", "Shadows on painted glow (%)", &s.glow_shadow, nullptr, 0, 100, Group::Shadows, false,
           "How much of the torch glow painted into the level a full shadow takes away." },
-        { "hifi_materials", "Materials", nullptr, &s.hifi_materials, 0, 1, Group::Hifi, false,
+        { "hifi_materials", "Materials", nullptr, &s.hifi_materials, 0, 1, Group::HifiMaterials, false,
           "Normal, parallax and roughness maps with physically based shine, for the textures that have them. Off: as without High Fidelity." },
-        { "hifi_normals", "Material bumps (%)", &s.hifi_normals, nullptr, 0, 200, Group::Hifi, false,
+        { "hifi_normals", "Material bumps (%)", &s.hifi_normals, nullptr, 0, 200, Group::HifiMaterials, false,
           "How strong the bumps from material maps are." },
-        { "hifi_detail", "Surface detail (%)", &s.hifi_detail, nullptr, 0, 100, Group::Hifi, false,
+        { "hifi_detail", "Surface detail (%)", &s.hifi_detail, nullptr, 0, 100, Group::HifiMaterials, false,
           "Bumps worked out from a texture's brightness, on textures without maps. Lower looks less sharpened." },
-        { "hifi_parallax", "Parallax depth (0.1 units)", &s.hifi_parallax, nullptr, 0, 60, Group::Hifi, false,
+        { "hifi_parallax", "Parallax depth (0.1 units)", &s.hifi_parallax, nullptr, 0, 60, Group::HifiMaterials, false,
           "How deep rock, stone and paths look. 0 turns it off." },
-        { "hifi_occlusion", "Material occlusion (%)", &s.hifi_occlusion, nullptr, 0, 100, Group::Hifi, false,
+        { "hifi_occlusion", "Material occlusion (%)", &s.hifi_occlusion, nullptr, 0, 100, Group::HifiMaterials, false,
           "How dark the cracks in material maps are." },
-        { "hifi_shine", "Shine (%)", &s.hifi_shine, nullptr, 0, 200, Group::Hifi, false,
+        { "hifi_shine", "Shine (%)", &s.hifi_shine, nullptr, 0, 200, Group::HifiMaterials, false,
           "Highlights on surfaces with material maps." },
-        { "hifi_sun", "Sun (%)", &s.hifi_sun, nullptr, 0, 1000, Group::Hifi, false,
+        { "hifi_sky_bright", "Sky brightness (%)", &s.hifi_sky_bright, nullptr, 0, 300, Group::HifiSky, false, "" },
+        { "hifi_sky_r", "Sky tint red (%)", &s.hifi_sky_r, nullptr, 0, 200, Group::HifiSky, false, "Also tints the sky light." },
+        { "hifi_sky_g", "Sky tint green (%)", &s.hifi_sky_g, nullptr, 0, 200, Group::HifiSky, false, "" },
+        { "hifi_sky_b", "Sky tint blue (%)", &s.hifi_sky_b, nullptr, 0, 200, Group::HifiSky, false, "" },
+        { "hifi_horizon", "Horizon haze (lower = stronger)", &s.hifi_horizon, nullptr, 1, 40, Group::HifiSky, false, "How far above the horizon the air's pale colour starts." },
+        { "hifi_sun_disc", "Sun disc (%)", &s.hifi_sun_disc, nullptr, 0, 300, Group::HifiSky, false, "How bright the sun itself is in the sky." },
+        { "hifi_cloud_base", "Cloud height (units)", &s.hifi_cloud_base, nullptr, 1500, 20000, Group::HifiSky, false, "" },
+        { "hifi_cloud_size", "Cloud size (%)", &s.hifi_cloud_size, nullptr, 25, 400, Group::HifiSky, false, "Lower means smaller, busier clouds." },
+        { "hifi_cloud_bright", "Cloud brightness (%)", &s.hifi_cloud_bright, nullptr, 0, 300, Group::HifiSky, false, "" },
+        { "hifi_cloud_density", "Cloud density (%)", &s.hifi_cloud_density, nullptr, 10, 400, Group::HifiSky, false, "Higher means darker bases and harder edges." },
+        { "hifi_cloud_soft", "Cloud shadow softness", &s.hifi_cloud_soft, nullptr, 2, 50, Group::HifiSky, false, "" },
+        { "hifi_game_sky", "Keep the game's sky", nullptr, &s.hifi_game_sky, 0, 1, Group::HifiSky, false,
+          "This level keeps its painted sky instead of the new one." },
+        { "hifi_clouds", "Cloud cover (%)", &s.hifi_clouds, nullptr, 0, 100, Group::HifiSky, false,
+          "0 is clear, about 45 scattered clouds, 100 overcast." },
+        { "hifi_cloud_height", "Cloud thickness (units)", &s.hifi_cloud_height, nullptr, 500, 8000, Group::HifiSky, false, "" },
+        { "hifi_wind", "Cloud wind", &s.hifi_wind, nullptr, 0, 600, Group::HifiSky, false, "How fast clouds and their shadows move." },
+        { "hifi_wind_dir", "Wind direction (degrees)", &s.hifi_wind_dir, nullptr, 0, 359, Group::HifiSky, false, "" },
+        { "hifi_cloud_shadows", "Cloud shadows (%)", &s.hifi_cloud_shadows, nullptr, 0, 100, Group::HifiSky, false,
+          "How much of the sun a cloud overhead takes away." },
+        { "hifi_sun", "Sun (%)", &s.hifi_sun, nullptr, 0, 1000, Group::HifiSun, false,
           "The directional light as real light, with its colour from the Directional tab." },
-        { "hifi_sky", "Sky light (%)", &s.hifi_sky, nullptr, 0, 400, Group::Hifi, false,
+        { "hifi_sky", "Sky light (%)", &s.hifi_sky, nullptr, 0, 400, Group::HifiSun, false,
           "Light from the whole sky, in the sky colour on the Shadows tab." },
-        { "hifi_ambient", "Painted ambient (%)", &s.hifi_ambient, nullptr, 0, 200, Group::Hifi, false,
+        { "hifi_ambient", "Painted ambient (%)", &s.hifi_ambient, nullptr, 0, 200, Group::HifiSun, false,
           "How much of the light painted into the level stays. Lower lets the sun and sky do the work." },
-        { "hifi_gi", "Indirect light", nullptr, &s.hifi_gi, 0, 1, Group::Hifi, false,
+        { "hifi_gi", "Indirect light", nullptr, &s.hifi_gi, 0, 1, Group::HifiSun, false,
           "Light bouncing off surfaces, with ray tracing on." },
-        { "hifi_exposure", "Exposure (%)", &s.hifi_exposure, nullptr, 10, 400, Group::Hifi, false,
+        { "hifi_exposure", "Exposure (%)", &s.hifi_exposure, nullptr, 10, 400, Group::HifiImage, false,
           "On top of the exposure the view adapts to by itself." },
-        { "hifi_bloom", "Bloom (%)", &s.hifi_bloom, nullptr, 0, 200, Group::Hifi, false,
+        { "hifi_bloom", "Bloom (%)", &s.hifi_bloom, nullptr, 0, 200, Group::HifiImage, false,
           "Glow from what is brighter than white." },
-        { "hifi_saturation", "Saturation (%)", &s.hifi_saturation, nullptr, 0, 200, Group::Hifi, false, "" },
-        { "hifi_gamma", "Gamma (%)", &s.hifi_gamma, nullptr, 50, 200, Group::Hifi, false, "Over 100 brightens the middle tones." },
-        { "hifi_lift_r", "Lift red (%)", &s.hifi_lift_r, nullptr, -50, 50, Group::Hifi, false, "Tints the shadows." },
-        { "hifi_lift_g", "Lift green (%)", &s.hifi_lift_g, nullptr, -50, 50, Group::Hifi, false, "" },
-        { "hifi_lift_b", "Lift blue (%)", &s.hifi_lift_b, nullptr, -50, 50, Group::Hifi, false, "" },
-        { "hifi_gain_r", "Gain red (%)", &s.hifi_gain_r, nullptr, 0, 200, Group::Hifi, false, "Tints everything." },
-        { "hifi_gain_g", "Gain green (%)", &s.hifi_gain_g, nullptr, 0, 200, Group::Hifi, false, "" },
-        { "hifi_gain_b", "Gain blue (%)", &s.hifi_gain_b, nullptr, 0, 200, Group::Hifi, false, "" },
+        { "hifi_saturation", "Saturation (%)", &s.hifi_saturation, nullptr, 0, 200, Group::HifiImage, false, "" },
+        { "hifi_gamma", "Gamma (%)", &s.hifi_gamma, nullptr, 50, 200, Group::HifiImage, false, "Over 100 brightens the middle tones." },
+        { "hifi_lift_r", "Lift red (%)", &s.hifi_lift_r, nullptr, -50, 50, Group::HifiImage, false, "Tints the shadows." },
+        { "hifi_lift_g", "Lift green (%)", &s.hifi_lift_g, nullptr, -50, 50, Group::HifiImage, false, "" },
+        { "hifi_lift_b", "Lift blue (%)", &s.hifi_lift_b, nullptr, -50, 50, Group::HifiImage, false, "" },
+        { "hifi_gain_r", "Gain red (%)", &s.hifi_gain_r, nullptr, 0, 200, Group::HifiImage, false, "Tints everything." },
+        { "hifi_gain_g", "Gain green (%)", &s.hifi_gain_g, nullptr, 0, 200, Group::HifiImage, false, "" },
+        { "hifi_gain_b", "Gain blue (%)", &s.hifi_gain_b, nullptr, 0, 200, Group::HifiImage, false, "" },
         { "no_game_shadows", "Game's shadows off", nullptr, &s.no_game_shadows, 0, 1, Group::Shadows, false,
           "Hides the dark blob the game draws under characters and objects." },
         { "shadow_lights", "Lights with shadows", &s.shadow_lights, nullptr, 0, 4, Group::Shadows, true,
@@ -1800,7 +1820,10 @@ void draw_lighting_tool(recomp_context* ctx) {
             if (ImGui::BeginTabItem("Characters")) { draw_group(Group::Characters); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Placed lights")) { draw_placed(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Level lights")) { draw_level_lights(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("High Fidelity")) { draw_group(Group::Hifi); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("HF Image")) { draw_group(Group::HifiImage); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("HF Materials")) { draw_group(Group::HifiMaterials); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("HF Sun")) { draw_group(Group::HifiSun); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("HF Sky")) { draw_group(Group::HifiSky); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Debug")) {
                 draw_group(Group::Debug);
                 ImGui::TextDisabled("Files: %s, %s", default_path().string().c_str(), level_path(g_level).string().c_str());

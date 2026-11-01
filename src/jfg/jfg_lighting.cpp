@@ -53,6 +53,9 @@ extern std::atomic<int> rt64_jfg_hifi;          // ...
 extern std::atomic<float> rt64_jfg_hifi_exposure, rt64_jfg_hifi_bloom, rt64_jfg_hifi_saturation, rt64_jfg_hifi_gamma;
 extern std::atomic<float> rt64_jfg_hifi_lift[3], rt64_jfg_hifi_gain[3];
 extern std::atomic<float> rt64_jfg_hifi_sun, rt64_jfg_hifi_sky, rt64_jfg_hifi_ambient;
+extern std::atomic<int> rt64_jfg_hifi_sky_on;
+extern std::atomic<float> rt64_jfg_hifi_sky_params[11];
+extern std::atomic<float> rt64_jfg_hifi_clouds, rt64_jfg_hifi_cloud_thickness, rt64_jfg_hifi_wind, rt64_jfg_hifi_wind_dir, rt64_jfg_hifi_cloud_shadows;
 extern std::atomic<float> rt64_jfg_hifi_detail, rt64_jfg_hifi_parallax, rt64_jfg_hifi_occlusion, rt64_jfg_hifi_shine;
 extern std::atomic<float> rt64_jfg_shadows;    // ...
 extern std::atomic<int> rt64_jfg_shadow_lights; // ...
@@ -472,6 +475,19 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     rt64_jfg_hifi.store(hifi_active() ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_hifi_exposure.store(s.hifi_exposure.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_sun.store(s.hifi_sun.load() / 100.0f, std::memory_order_relaxed);
+    static const char* const hifi_sky_env = std::getenv("JFG_HIFI_SKY"); // 0: the game's sky, for comparing
+    rt64_jfg_hifi_sky_on.store((!s.hifi_game_sky.load() && (hifi_sky_env == nullptr || std::atoi(hifi_sky_env) != 0)) ? 1 : 0, std::memory_order_relaxed);
+    {
+        const float sky_params[11] = { s.hifi_sky_bright.load() / 100.0f, s.hifi_horizon.load() / 100.0f, (float)s.hifi_cloud_base.load(), s.hifi_cloud_size.load() / 100.0f,
+            s.hifi_cloud_bright.load() / 100.0f, s.hifi_cloud_density.load() / 100.0f, s.hifi_sun_disc.load() / 100.0f, s.hifi_cloud_soft.load() / 100.0f,
+            s.hifi_sky_r.load() / 100.0f, s.hifi_sky_g.load() / 100.0f, s.hifi_sky_b.load() / 100.0f };
+        for (int i = 0; i < 11; i++) rt64_jfg_hifi_sky_params[i].store(sky_params[i], std::memory_order_relaxed);
+    }
+    rt64_jfg_hifi_clouds.store(s.hifi_clouds.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_cloud_thickness.store((float)s.hifi_cloud_height.load(), std::memory_order_relaxed);
+    rt64_jfg_hifi_wind.store((float)s.hifi_wind.load(), std::memory_order_relaxed);
+    rt64_jfg_hifi_wind_dir.store(s.hifi_wind_dir.load() * 3.14159265f / 180.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_cloud_shadows.store(s.hifi_cloud_shadows.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_detail.store(s.hifi_detail.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_parallax.store(s.hifi_parallax.load() / 10.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_occlusion.store(s.hifi_occlusion.load() / 100.0f, std::memory_order_relaxed);
