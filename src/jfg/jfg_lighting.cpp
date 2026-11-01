@@ -52,6 +52,7 @@ extern std::atomic<int> rt64_jfg_ray_shadows;   // ...
 extern std::atomic<int> rt64_jfg_hifi;          // ...
 extern std::atomic<float> rt64_jfg_hifi_exposure, rt64_jfg_hifi_bloom, rt64_jfg_hifi_saturation, rt64_jfg_hifi_gamma;
 extern std::atomic<float> rt64_jfg_hifi_lift[3], rt64_jfg_hifi_gain[3];
+extern std::atomic<float> rt64_jfg_hifi_sun, rt64_jfg_hifi_sky, rt64_jfg_hifi_ambient;
 extern std::atomic<float> rt64_jfg_shadows;    // ...
 extern std::atomic<int> rt64_jfg_shadow_lights; // ...
 extern std::atomic<int> rt64_jfg_shadow_size;  // ...
@@ -469,6 +470,9 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     rt64_jfg_ray_shadows.store((active && ray_tracing_active()) ? 1 : 0, std::memory_order_relaxed); // every ray-traced feature
     rt64_jfg_hifi.store(hifi_active() ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_hifi_exposure.store(s.hifi_exposure.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_sun.store(s.hifi_sun.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_sky.store(s.hifi_sky.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_ambient.store(s.hifi_ambient.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_bloom.store(s.hifi_bloom.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_saturation.store(s.hifi_saturation.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_gamma.store(s.hifi_gamma.load() / 100.0f, std::memory_order_relaxed);
@@ -715,15 +719,16 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     params[25] = std::clamp(s.ray_ao_strength.load(), 0, 200) / 100.0f;
     params[26] = std::clamp(s.ray_sky.load(), 0, 200) / 100.0f;
     params[27] = (float)std::clamp(s.ray_sky_reach.load(), 200, 20000);
-    params[28] = s.ray_gi.load() ? std::clamp(s.ray_gi_strength.load(), 0, 400) / 100.0f : 0.0f;
-    params[29] = (float)std::clamp(s.ray_gi_spacing.load(), 32, 400);
+    params[28] = s.ray_gi.load() ? std::clamp(s.ray_gi_strength.load(), 0, 400) / 100.0f : ((on && hifi_active() && s.hifi_gi.load()) ? 1.0f : 0.0f);
+    // High Fidelity's sky light comes through the probes, so they reach further at the cost of fine detail.
+    params[29] = (float)std::clamp((on && hifi_active() && s.hifi_gi.load() && !s.ray_gi.load()) ? std::max(s.ray_gi_spacing.load(), 200) : s.ray_gi_spacing.load(), 32, 400);
     params[30] = std::clamp(s.ray_sky_light.load(), 0, 400) / 100.0f;
     params[32] = std::clamp(s.sky_r.load(), 0, 255) / 255.0f;
     params[33] = std::clamp(s.sky_g.load(), 0, 255) / 255.0f;
     params[34] = std::clamp(s.sky_b.load(), 0, 255) / 255.0f;
     params[35] = std::clamp(s.ray_reflect.load(), 0, 200) / 100.0f;
     params[36] = std::clamp(s.ray_reflect_water.load(), 0, 200) / 100.0f;
-    params[37] = s.ray_shadows.load() ? 1.0f : 0.0f; // with ray tracing on; else the shadow maps
+    params[37] = (s.ray_shadows.load() || (on && hifi_active())) ? 1.0f : 0.0f; // with ray tracing on; else the shadow maps
     rt64_jfg_lighting_params(params, 40);
     rt64_jfg_frame_objects((uint32_t)ctx->r4 & RDRAM_MASK, g_object_ranges.data(), (uint32_t)(g_object_ranges.size() / 3),
                            g_object_normals.data(), (uint32_t)g_object_normals.size(), g_object_lights.data(),
