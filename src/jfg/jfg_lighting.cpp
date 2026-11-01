@@ -54,6 +54,8 @@ extern std::atomic<float> rt64_jfg_hifi_exposure, rt64_jfg_hifi_bloom, rt64_jfg_
 extern std::atomic<float> rt64_jfg_hifi_lift[3], rt64_jfg_hifi_gain[3];
 extern std::atomic<float> rt64_jfg_hifi_sun, rt64_jfg_hifi_sky, rt64_jfg_hifi_ambient;
 extern std::atomic<int> rt64_jfg_hifi_sky_on;
+extern std::atomic<float> rt64_jfg_hifi_grass[7];
+void rt64_jfg_grass_set_textures(const std::vector<uint64_t>& hashes); // lib/rt64
 extern std::atomic<float> rt64_jfg_hifi_sky_params[11];
 extern std::atomic<float> rt64_jfg_hifi_clouds, rt64_jfg_hifi_cloud_thickness, rt64_jfg_hifi_wind, rt64_jfg_hifi_wind_dir, rt64_jfg_hifi_cloud_shadows;
 extern std::atomic<float> rt64_jfg_hifi_detail, rt64_jfg_hifi_parallax, rt64_jfg_hifi_occlusion, rt64_jfg_hifi_shine;
@@ -482,6 +484,27 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
             s.hifi_cloud_bright.load() / 100.0f, s.hifi_cloud_density.load() / 100.0f, s.hifi_sun_disc.load() / 100.0f, s.hifi_cloud_soft.load() / 100.0f,
             s.hifi_sky_r.load() / 100.0f, s.hifi_sky_g.load() / 100.0f, s.hifi_sky_b.load() / 100.0f };
         for (int i = 0; i < 11; i++) rt64_jfg_hifi_sky_params[i].store(sky_params[i], std::memory_order_relaxed);
+    }
+    {
+        // Which textures grass grows on: one hash a line in hifi_grass.txt, in the lighting folder (read once).
+        static bool grass_read = false;
+        if (!grass_read) {
+            grass_read = true;
+            const char* dir = std::getenv("JFG_LIGHTING_DIR");
+            std::vector<uint64_t> hashes;
+            if (FILE* f = std::fopen(((dir != nullptr ? std::string(dir) : std::string("lighting")) + "/hifi_grass.txt").c_str(), "r")) {
+                char line[64];
+                while (std::fgets(line, sizeof(line), f) != nullptr) {
+                    const uint64_t h = std::strtoull(line, nullptr, 16);
+                    if (h != 0) hashes.push_back(h);
+                }
+                std::fclose(f);
+            }
+            rt64_jfg_grass_set_textures(hashes);
+        }
+        const float grass_params[7] = { s.hifi_grass.load() ? 1.0f : 0.0f, s.hifi_grass_density.load() / 100.0f, s.hifi_grass_dry.load() / 100.0f, s.hifi_grass_height.load() / 100.0f,
+            (float)s.hifi_grass_reach.load(), s.hifi_grass_bright.load() / 100.0f, s.hifi_flowers.load() / 100.0f };
+        for (int i = 0; i < 7; i++) rt64_jfg_hifi_grass[i].store(grass_params[i], std::memory_order_relaxed);
     }
     rt64_jfg_hifi_clouds.store(s.hifi_clouds.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_cloud_thickness.store((float)s.hifi_cloud_height.load(), std::memory_order_relaxed);

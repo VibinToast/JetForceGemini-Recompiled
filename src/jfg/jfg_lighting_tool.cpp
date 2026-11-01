@@ -91,7 +91,7 @@ constexpr uint32_t RDRAM_MASK = 0x007FFFFF;
 constexpr float AIM_REACH = 4000.0f;
 
 // --- settings -----------------------------------------------------------------------------------------------------
-enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, Debug };
+enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiGrass, Debug };
 struct Setting {
     const char* key;
     const char* label;
@@ -200,6 +200,13 @@ std::vector<Setting>& settings_table() {
         { "hifi_cloud_bright", "Cloud brightness (%)", &s.hifi_cloud_bright, nullptr, 0, 300, Group::HifiSky, false, "" },
         { "hifi_cloud_density", "Cloud density (%)", &s.hifi_cloud_density, nullptr, 10, 400, Group::HifiSky, false, "Higher means darker bases and harder edges." },
         { "hifi_cloud_soft", "Cloud shadow softness", &s.hifi_cloud_soft, nullptr, 2, 50, Group::HifiSky, false, "" },
+        { "hifi_grass", "Grass", nullptr, &s.hifi_grass, 0, 1, Group::HifiGrass, false, "3D grass on the textures listed in lighting/hifi_grass.txt." },
+        { "hifi_grass_density", "Density (%)", &s.hifi_grass_density, nullptr, 0, 200, Group::HifiGrass, false, "On green ground." },
+        { "hifi_grass_dry", "Dry clumps on bare soil (%)", &s.hifi_grass_dry, nullptr, 0, 100, Group::HifiGrass, false, "" },
+        { "hifi_grass_height", "Height (%)", &s.hifi_grass_height, nullptr, 20, 300, Group::HifiGrass, false, "" },
+        { "hifi_grass_reach", "Reach (units)", &s.hifi_grass_reach, nullptr, 200, 2500, Group::HifiGrass, false, "How far from the camera it grows. Costs the most." },
+        { "hifi_grass_bright", "Brightness (%)", &s.hifi_grass_bright, nullptr, 20, 300, Group::HifiGrass, false, "" },
+        { "hifi_flowers", "Flowers (%)", &s.hifi_flowers, nullptr, 0, 40, Group::HifiGrass, false, "" },
         { "hifi_game_sky", "Keep the game's sky", nullptr, &s.hifi_game_sky, 0, 1, Group::HifiSky, false,
           "This level keeps its painted sky instead of the new one." },
         { "hifi_clouds", "Cloud cover (%)", &s.hifi_clouds, nullptr, 0, 100, Group::HifiSky, false,
@@ -1824,6 +1831,7 @@ void draw_lighting_tool(recomp_context* ctx) {
             if (ImGui::BeginTabItem("HF Materials")) { draw_group(Group::HifiMaterials); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("HF Sun")) { draw_group(Group::HifiSun); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("HF Sky")) { draw_group(Group::HifiSky); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("HF Grass")) { draw_group(Group::HifiGrass); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Debug")) {
                 draw_group(Group::Debug);
                 ImGui::TextDisabled("Files: %s, %s", default_path().string().c_str(), level_path(g_level).string().c_str());

@@ -272,6 +272,8 @@ struct LightingSettings {
     std::atomic<int> hifi_sky_bright{ 100 }, hifi_horizon{ 7 }, hifi_cloud_base{ 7000 }, hifi_cloud_size{ 100 }; // ... the sky's look
     std::atomic<int> hifi_cloud_bright{ 100 }, hifi_cloud_density{ 100 }, hifi_sun_disc{ 100 }, hifi_cloud_soft{ 30 };
     std::atomic<int> hifi_sky_r{ 100 }, hifi_sky_g{ 100 }, hifi_sky_b{ 100 };
+    std::atomic<bool> hifi_grass{ true };    // ... grass and flowers
+    std::atomic<int> hifi_grass_density{ 100 }, hifi_grass_dry{ 3 }, hifi_grass_height{ 100 }, hifi_grass_reach{ 1300 }, hifi_grass_bright{ 100 }, hifi_flowers{ 2 };
     std::atomic<int> hifi_sun{ 200 };        // ... the sun in linear light (%)
     std::atomic<int> hifi_sky{ 60 };         // ... the sky's light (%)
     std::atomic<int> hifi_ambient{ 60 };     // ... how much of the level's painted colours stay as ambient (%)
