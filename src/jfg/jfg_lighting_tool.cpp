@@ -91,7 +91,7 @@ constexpr uint32_t RDRAM_MASK = 0x007FFFFF;
 constexpr float AIM_REACH = 4000.0f;
 
 // --- settings -----------------------------------------------------------------------------------------------------
-enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiGrass, HifiWater, Debug };
+enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiGrass, HifiWater, HifiFire, Debug };
 struct Setting {
     const char* key;
     const char* label;
@@ -227,6 +227,16 @@ std::vector<Setting>& settings_table() {
         { "hifi_water_foam", "Foam (%)", &s.hifi_water_foam, nullptr, 0, 300, Group::HifiWater, false, "How wide it is at the shore." },
         { "hifi_water_caustics", "Caustics (%)", &s.hifi_water_caustics, nullptr, 0, 300, Group::HifiWater, false, "Moving light on the ground under the water." },
         { "hifi_water_glints", "Sun glints (%)", &s.hifi_water_glints, nullptr, 0, 300, Group::HifiWater, false, "" },
+        { "hifi_fire", "Fire", nullptr, &s.hifi_fire, 0, 1, Group::HifiFire, false,
+          "Flames (found by their flickering light) glow, move and meet the ground softly, with embers, smoke and heat haze. Off: the game's own fire." },
+        { "hifi_fire_glow", "Flame glow (%)", &s.hifi_fire_glow, nullptr, 0, 300, Group::HifiFire, false, "How bright the flames are, which also makes them bloom." },
+        { "hifi_fire_motion", "Flame motion (%)", &s.hifi_fire_motion, nullptr, 0, 300, Group::HifiFire, false, "Bright and dark tongues rising through the flames." },
+        { "hifi_fire_soft", "Soft edges (%)", &s.hifi_fire_soft, nullptr, 0, 300, Group::HifiFire, false, "How gently flames and smoke fade where they meet the ground and logs." },
+        { "hifi_fire_embers", "Embers (%)", &s.hifi_fire_embers, nullptr, 0, 300, Group::HifiFire, false, "How many sparks rise from the fire. They drift with the Sky page's wind." },
+        { "hifi_fire_smoke", "Smoke (%)", &s.hifi_fire_smoke, nullptr, 0, 300, Group::HifiFire, false, "How thick the smoke above the fire is. It leans with the wind." },
+        { "hifi_fire_haze", "Heat haze (%)", &s.hifi_fire_haze, nullptr, 0, 300, Group::HifiFire, false, "How much the air above the fire wobbles." },
+        { "hifi_fire_flicker", "Flicker (%)", &s.hifi_fire_flicker, nullptr, 0, 200, Group::HifiFire, false,
+          "How much the flames pulse with their light, which the game makes flicker." },
         { "hifi_game_sky", "Keep the game's sky", nullptr, &s.hifi_game_sky, 0, 1, Group::HifiSky, false,
           "This level keeps its painted sky instead of the new one." },
         { "hifi_clouds", "Cloud cover (%)", &s.hifi_clouds, nullptr, 0, 100, Group::HifiSky, false,
@@ -1873,6 +1883,7 @@ void draw_lighting_tool(recomp_context* ctx) {
                     if (ImGui::BeginTabItem("Sky")) { draw_group(Group::HifiSky); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Grass")) { draw_group(Group::HifiGrass); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Water")) { draw_group(Group::HifiWater); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Fire")) { draw_group(Group::HifiFire); ImGui::EndTabItem(); }
                     ImGui::EndTabBar();
                 }
                 ImGui::EndTabItem();

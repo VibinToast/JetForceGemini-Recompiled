@@ -58,6 +58,7 @@ extern std::atomic<float> rt64_jfg_hifi_sun, rt64_jfg_hifi_sky, rt64_jfg_hifi_am
 extern std::atomic<int> rt64_jfg_hifi_sky_on;
 extern std::atomic<float> rt64_jfg_hifi_grass[9];
 extern std::atomic<float> rt64_jfg_hifi_water[13];
+extern std::atomic<float> rt64_jfg_hifi_fire[8];
 void rt64_jfg_grass_set_textures(const std::vector<uint64_t>& hashes, const std::vector<uint64_t>& always_thick); // lib/rt64
 extern std::atomic<float> rt64_jfg_hifi_sky_params[11];
 extern std::atomic<float> rt64_jfg_hifi_clouds, rt64_jfg_hifi_cloud_thickness, rt64_jfg_hifi_wind, rt64_jfg_hifi_wind_dir, rt64_jfg_hifi_cloud_shadows;
@@ -554,6 +555,13 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
             s.hifi_water_r.load() / 100.0f, s.hifi_water_g.load() / 100.0f, s.hifi_water_b.load() / 100.0f, s.hifi_water_game.load() / 100.0f,
             s.hifi_water_refract.load() / 100.0f, s.hifi_water_reflect.load() / 100.0f, s.hifi_water_foam.load() / 100.0f, s.hifi_water_caustics.load() / 100.0f, s.hifi_water_glints.load() / 100.0f };
         for (int i = 0; i < 13; i++) rt64_jfg_hifi_water[i].store(water_params[i], std::memory_order_relaxed);
+    }
+    {
+        static const char* const hifi_fire_env = std::getenv("JFG_HIFI_FIRE"); // 0: the game's fire, for comparing
+        const float fire_params[8] = { (s.hifi_fire.load() && (hifi_fire_env == nullptr || std::atoi(hifi_fire_env) != 0)) ? 1.0f : 0.0f,
+            s.hifi_fire_glow.load() / 100.0f, s.hifi_fire_motion.load() / 100.0f, s.hifi_fire_soft.load() / 100.0f, s.hifi_fire_embers.load() / 100.0f,
+            s.hifi_fire_smoke.load() / 100.0f, s.hifi_fire_haze.load() / 100.0f, s.hifi_fire_flicker.load() / 100.0f };
+        for (int i = 0; i < 8; i++) rt64_jfg_hifi_fire[i].store(fire_params[i], std::memory_order_relaxed);
     }
     rt64_jfg_hifi_clouds.store(s.hifi_clouds.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_cloud_thickness.store((float)s.hifi_cloud_height.load(), std::memory_order_relaxed);
