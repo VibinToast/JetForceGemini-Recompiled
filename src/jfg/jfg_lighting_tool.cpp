@@ -91,7 +91,7 @@ constexpr uint32_t RDRAM_MASK = 0x007FFFFF;
 constexpr float AIM_REACH = 4000.0f;
 
 // --- settings -----------------------------------------------------------------------------------------------------
-enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiGrass, HifiWater, HifiFire, Debug };
+enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiGrass, HifiWater, HifiFire, HifiAir, Debug };
 struct Setting {
     const char* key;
     const char* label;
@@ -235,6 +235,17 @@ std::vector<Setting>& settings_table() {
         { "hifi_fire_embers", "Embers (%)", &s.hifi_fire_embers, nullptr, 0, 300, Group::HifiFire, false, "How many sparks rise from the fire. They drift with the Sky page's wind." },
         { "hifi_fire_smoke", "Smoke (%)", &s.hifi_fire_smoke, nullptr, 0, 300, Group::HifiFire, false, "How thick the smoke above the fire is. It leans with the wind." },
         { "hifi_fire_haze", "Heat haze (%)", &s.hifi_fire_haze, nullptr, 0, 300, Group::HifiFire, false, "How much the air above the fire wobbles." },
+        { "hifi_air", "Air", nullptr, &s.hifi_air, 0, 1, Group::HifiAir, false,
+          "Fog you can see the light in: sun shafts through the trees and clouds, haze into the distance, a glow around lights. It takes "
+          "the place of the level's own fog, starting from its colour and distance. Needs ray tracing for the shafts. Off: the game's fog." },
+        { "hifi_air_amount", "Amount (%)", &s.hifi_air_amount, nullptr, 0, 400, Group::HifiAir, false, "How thick the air is. 100: as thick as the level's own fog." },
+        { "hifi_air_height", "Thins out over (units)", &s.hifi_air_height, nullptr, 20, 3000, Group::HifiAir, false,
+          "How quickly it thins with height above the lowest ground: small keeps it low, like mist." },
+        { "hifi_air_shafts", "Sun shafts (%)", &s.hifi_air_shafts, nullptr, 0, 400, Group::HifiAir, false, "How bright the sunlight in the air is." },
+        { "hifi_air_lean", "Glow towards the sun (%)", &s.hifi_air_lean, nullptr, 0, 90, Group::HifiAir, false,
+          "How much more the air shines looking towards the sun than away from it." },
+        { "hifi_air_reach", "Reach (units)", &s.hifi_air_reach, nullptr, 500, 15000, Group::HifiAir, false,
+          "How far the air is worked out from the camera. Further covers more, with coarser shafts." },
         { "hifi_fire_flicker", "Flicker (%)", &s.hifi_fire_flicker, nullptr, 0, 200, Group::HifiFire, false,
           "How much the flames pulse with their light, which the game makes flicker." },
         { "hifi_game_sky", "Keep the game's sky", nullptr, &s.hifi_game_sky, 0, 1, Group::HifiSky, false,
@@ -1884,6 +1895,7 @@ void draw_lighting_tool(recomp_context* ctx) {
                     if (ImGui::BeginTabItem("Grass")) { draw_group(Group::HifiGrass); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Water")) { draw_group(Group::HifiWater); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Fire")) { draw_group(Group::HifiFire); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Air")) { draw_group(Group::HifiAir); ImGui::EndTabItem(); }
                     ImGui::EndTabBar();
                 }
                 ImGui::EndTabItem();

@@ -59,6 +59,7 @@ extern std::atomic<int> rt64_jfg_hifi_sky_on;
 extern std::atomic<float> rt64_jfg_hifi_grass[9];
 extern std::atomic<float> rt64_jfg_hifi_water[13];
 extern std::atomic<float> rt64_jfg_hifi_fire[8];
+extern std::atomic<float> rt64_jfg_hifi_air[7];
 void rt64_jfg_grass_set_textures(const std::vector<uint64_t>& hashes, const std::vector<uint64_t>& always_thick); // lib/rt64
 extern std::atomic<float> rt64_jfg_hifi_sky_params[11];
 extern std::atomic<float> rt64_jfg_hifi_clouds, rt64_jfg_hifi_cloud_thickness, rt64_jfg_hifi_wind, rt64_jfg_hifi_wind_dir, rt64_jfg_hifi_cloud_shadows;
@@ -562,6 +563,11 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
             s.hifi_fire_glow.load() / 100.0f, s.hifi_fire_motion.load() / 100.0f, s.hifi_fire_soft.load() / 100.0f, s.hifi_fire_embers.load() / 100.0f,
             s.hifi_fire_smoke.load() / 100.0f, s.hifi_fire_haze.load() / 100.0f, s.hifi_fire_flicker.load() / 100.0f };
         for (int i = 0; i < 8; i++) rt64_jfg_hifi_fire[i].store(fire_params[i], std::memory_order_relaxed);
+    }
+    {
+        const float air_params[7] = { s.hifi_air.load() ? 1.0f : 0.0f, s.hifi_air_amount.load() / 100.0f, (float)s.hifi_air_height.load(),
+            s.hifi_air_shafts.load() / 100.0f, s.hifi_air_lean.load() / 100.0f, (float)s.hifi_air_reach.load(), 0.0f };
+        for (int i = 0; i < 7; i++) rt64_jfg_hifi_air[i].store(air_params[i], std::memory_order_relaxed);
     }
     rt64_jfg_hifi_clouds.store(s.hifi_clouds.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_cloud_thickness.store((float)s.hifi_cloud_height.load(), std::memory_order_relaxed);

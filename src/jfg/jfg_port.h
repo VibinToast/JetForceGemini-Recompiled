@@ -281,6 +281,8 @@ struct LightingSettings {
     std::atomic<int> hifi_water_refract{ 100 }, hifi_water_reflect{ 100 }, hifi_water_foam{ 100 }, hifi_water_caustics{ 100 }, hifi_water_glints{ 100 };
     std::atomic<bool> hifi_fire{ true };     // ... fire: glowing flames with soft edges, embers, smoke and heat haze
     std::atomic<int> hifi_fire_glow{ 100 }, hifi_fire_motion{ 100 }, hifi_fire_soft{ 100 }, hifi_fire_embers{ 100 }, hifi_fire_smoke{ 100 }, hifi_fire_haze{ 100 }, hifi_fire_flicker{ 100 };
+    std::atomic<bool> hifi_air{ true };      // ... air: fog lit by the sun (shafts), thinning with height, from the level's own fog
+    std::atomic<int> hifi_air_amount{ 100 }, hifi_air_height{ 350 }, hifi_air_shafts{ 100 }, hifi_air_lean{ 55 }, hifi_air_reach{ 4000 };
     std::atomic<int> hifi_sun{ 200 };        // ... the sun in linear light (%)
     std::atomic<int> hifi_sky{ 60 };         // ... the sky's light (%)
     std::atomic<int> hifi_ambient{ 60 };     // ... how much of the level's painted colours stay as ambient (%)
