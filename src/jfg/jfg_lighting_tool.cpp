@@ -91,7 +91,7 @@ constexpr uint32_t RDRAM_MASK = 0x007FFFFF;
 constexpr float AIM_REACH = 4000.0f;
 
 // --- settings -----------------------------------------------------------------------------------------------------
-enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiGrass, HifiWater, HifiFire, HifiAir, Debug };
+enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiGrass, HifiWater, HifiFire, HifiAir, HifiWeather, Debug };
 struct Setting {
     const char* key;
     const char* label;
@@ -246,6 +246,16 @@ std::vector<Setting>& settings_table() {
           "How much more the air shines looking towards the sun than away from it." },
         { "hifi_air_reach", "Reach (units)", &s.hifi_air_reach, nullptr, 500, 15000, Group::HifiAir, false,
           "How far the air is worked out from the camera. Further covers more, with coarser shafts." },
+        { "hifi_rain", "Weather", nullptr, &s.hifi_rain, 0, 1, Group::HifiWeather, false,
+          "The game's rain drawn anew (streaks that catch the light, rings on water), everything it reaches getting wet and drying "
+          "afterwards, and lightning that lights the level. Off: the game's own rain only." },
+        { "hifi_weather", "This level's weather", &s.hifi_weather, nullptr, 0, 3, Group::HifiWeather, false,
+          "0: as the game has it. 1: light rain, 2: heavy rain, 3: storm. Only the look: it doesn't change the game." },
+        { "hifi_rain_amount", "Rain (%)", &s.hifi_rain_amount, nullptr, 0, 300, Group::HifiWeather, false, "How many drops fall." },
+        { "hifi_wetness", "Wetness (%)", &s.hifi_wetness, nullptr, 0, 200, Group::HifiWeather, false, "How dark and shiny wet surfaces get." },
+        { "hifi_puddles", "Puddles (%)", &s.hifi_puddles, nullptr, 0, 300, Group::HifiWeather, false, "How much of the flat ground fills with water." },
+        { "hifi_wet_speed", "Wets and dries (%)", &s.hifi_wet_speed, nullptr, 10, 1000, Group::HifiWeather, false,
+          "How quickly. 100: wet through in about 20 s of heavy rain, dry about a minute after it stops." },
         { "hifi_fire_flicker", "Flicker (%)", &s.hifi_fire_flicker, nullptr, 0, 200, Group::HifiFire, false,
           "How much the flames pulse with their light, which the game makes flicker." },
         { "hifi_game_sky", "Keep the game's sky", nullptr, &s.hifi_game_sky, 0, 1, Group::HifiSky, false,
@@ -1896,6 +1906,7 @@ void draw_lighting_tool(recomp_context* ctx) {
                     if (ImGui::BeginTabItem("Water")) { draw_group(Group::HifiWater); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Fire")) { draw_group(Group::HifiFire); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Air")) { draw_group(Group::HifiAir); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Weather")) { draw_group(Group::HifiWeather); ImGui::EndTabItem(); }
                     ImGui::EndTabBar();
                 }
                 ImGui::EndTabItem();

@@ -283,6 +283,9 @@ struct LightingSettings {
     std::atomic<int> hifi_fire_glow{ 100 }, hifi_fire_motion{ 100 }, hifi_fire_soft{ 100 }, hifi_fire_embers{ 100 }, hifi_fire_smoke{ 100 }, hifi_fire_haze{ 100 }, hifi_fire_flicker{ 100 };
     std::atomic<bool> hifi_air{ true };      // ... air: fog lit by the sun (shafts), thinning with height, from the level's own fog
     std::atomic<int> hifi_air_amount{ 100 }, hifi_air_height{ 350 }, hifi_air_shafts{ 100 }, hifi_air_lean{ 55 }, hifi_air_reach{ 4000 };
+    std::atomic<bool> hifi_rain{ true };     // ... weather: the game's rain drawn anew, everything getting wet, lightning
+    std::atomic<int> hifi_weather{ 0 };      // this level's own weather on top of the game's: 0 the game's, 1 light rain, 2 heavy rain, 3 storm
+    std::atomic<int> hifi_rain_amount{ 100 }, hifi_wetness{ 100 }, hifi_puddles{ 100 }, hifi_wet_speed{ 100 };
     std::atomic<int> hifi_sun{ 200 };        // ... the sun in linear light (%)
     std::atomic<int> hifi_sky{ 60 };         // ... the sky's light (%)
     std::atomic<int> hifi_ambient{ 60 };     // ... how much of the level's painted colours stay as ambient (%)

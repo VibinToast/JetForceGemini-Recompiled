@@ -22,7 +22,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
+#include <functional>
 #include <mutex>
 #include <cstdlib>
 #include <cstring>
@@ -60,6 +62,7 @@ extern std::atomic<float> rt64_jfg_hifi_grass[9];
 extern std::atomic<float> rt64_jfg_hifi_water[13];
 extern std::atomic<float> rt64_jfg_hifi_fire[8];
 extern std::atomic<float> rt64_jfg_hifi_air[7];
+extern std::atomic<float> rt64_jfg_hifi_rain[10];
 void rt64_jfg_grass_set_textures(const std::vector<uint64_t>& hashes, const std::vector<uint64_t>& always_thick); // lib/rt64
 extern std::atomic<float> rt64_jfg_hifi_sky_params[11];
 extern std::atomic<float> rt64_jfg_hifi_clouds, rt64_jfg_hifi_cloud_thickness, rt64_jfg_hifi_wind, rt64_jfg_hifi_wind_dir, rt64_jfg_hifi_cloud_shadows;
@@ -563,6 +566,61 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
             s.hifi_fire_glow.load() / 100.0f, s.hifi_fire_motion.load() / 100.0f, s.hifi_fire_soft.load() / 100.0f, s.hifi_fire_embers.load() / 100.0f,
             s.hifi_fire_smoke.load() / 100.0f, s.hifi_fire_haze.load() / 100.0f, s.hifi_fire_flicker.load() / 100.0f };
         for (int i = 0; i < 8; i++) rt64_jfg_hifi_fire[i].store(fire_params[i], std::memory_order_relaxed);
+    }
+    {
+        // High Fidelity's weather. The game's rain (src/weather.c): gWeatherType 1 is rain, its density as rainDensity() works it
+        // out, its drift (gWeather's velocities, 16.16 a frame), and the lightning flash when gThunderTimer runs out with the rain
+        // thick enough. On top of it this level's own weather (the Weather page) or JFG_HIFI_WEATHER=<kind>,<intensity>[,<start
+        // secs>,<stop secs>] (kind 0 none, 1 light, 2 heavy, 3 storm; intensity 0-100; seconds from start-up), which only
+        // change the picture. Wetness builds while it rains and dries afterwards.
+        constexpr uint32_t ADDR_weatherType = 0x800A5D18, ADDR_lightningFrequency = 0x800A5D1C, ADDR_rainOpacity = 0x800A5D28,
+                           ADDR_thunderTimer = 0x800A5D3C, ADDR_weather = 0x80100848;
+        static auto last = std::chrono::steady_clock::now();
+        static const auto started = last;
+        const auto now = std::chrono::steady_clock::now();
+        const float dt = std::clamp(std::chrono::duration<float>(now - last).count(), 0.0f, 0.25f);
+        last = now;
+        const float since = std::chrono::duration<float>(now - started).count();
+        float density = 0.0f, flash_now = 0.0f, storm = 0.0f, wind_x = 0.0f, wind_z = 0.0f;
+        static int32_t last_thunder = 0;
+        static float flash = 0.0f, next_bolt = 8.0f;
+        if (rd32(ADDR_weatherType) == 1) {
+            const int32_t frequency = (int32_t)rd32(ADDR_lightningFrequency), opacity = (int32_t)rd32(ADDR_rainOpacity);
+            density = std::clamp((float)((((int64_t)(opacity >> 2)) * frequency) >> 14) / 65536.0f, 0.0f, 1.0f);
+            const int32_t thunder = (int32_t)rd32(ADDR_thunderTimer);
+            if (last_thunder > 0 && thunder <= 0 && opacity > 0x8000) flash_now = 1.0f;
+            last_thunder = thunder;
+            storm = std::clamp((frequency - 0xC000) / (float)0x4000, 0.0f, 1.0f);
+            wind_x = (int32_t)rd32(ADDR_weather + 0x0C) / 65536.0f * 30.0f;
+            wind_z = (int32_t)rd32(ADDR_weather + 0x24) / 65536.0f * 30.0f;
+        }
+        int kind = s.hifi_weather.load();
+        float intensity = kind == 1 ? 0.35f : (kind == 2 ? 0.75f : (kind == 3 ? 1.0f : 0.0f));
+        static const char* const weather_env = std::getenv("JFG_HIFI_WEATHER");
+        if (weather_env != nullptr) {
+            float k = 0, i = 100, start = 0, stop = 1e9f;
+            std::sscanf(weather_env, "%f,%f,%f,%f", &k, &i, &start, &stop);
+            kind = (since >= start && since < stop) ? (int)k : 0;
+            intensity = kind > 0 ? std::clamp(i, 0.0f, 100.0f) / 100.0f : 0.0f;
+        }
+        if (kind > 0) {
+            density = std::max(density, intensity);
+            if (kind == 3) {
+                storm = 1.0f;
+                next_bolt -= dt;
+                if (next_bolt <= 0.0f) {
+                    flash_now = 1.0f;
+                    next_bolt = 6.0f + 7.0f * (float)((std::hash<float>{}(since) & 0xFFFF) / 65535.0);
+                }
+            }
+        }
+        flash = std::max(flash - dt / 0.35f, flash_now);
+        static float wet = 0.0f;
+        const float speed = std::max(s.hifi_wet_speed.load(), 1) / 100.0f;
+        wet = density > 0.01f ? std::min(wet + dt * speed * (0.2f + density) / 25.0f, 1.0f) : std::max(wet - dt * speed / 60.0f, 0.0f);
+        const float rain_params[10] = { (s.hifi_rain.load() && hifi_active()) ? 1.0f : 0.0f, density, wind_x, wind_z, wet, flash, storm,
+            s.hifi_rain_amount.load() / 100.0f, s.hifi_wetness.load() / 100.0f, s.hifi_puddles.load() / 100.0f };
+        for (int i = 0; i < 10; i++) rt64_jfg_hifi_rain[i].store(rain_params[i], std::memory_order_relaxed);
     }
     {
         const float air_params[7] = { s.hifi_air.load() ? 1.0f : 0.0f, s.hifi_air_amount.load() / 100.0f, (float)s.hifi_air_height.load(),
