@@ -794,6 +794,45 @@ extern "C" uint32_t jfg_frame_sync(uint8_t* rdram_, uint32_t frames) {
                 }
             }
         }
+        // JFG_DEBUG_FLOORS="secs,x,z" lists once every level triangle over that point (its height there, its batch's flags
+        // and texture), to find where a teleport can stand: a river's bed and its surface.
+        static const char* const floors = std::getenv("JFG_DEBUG_FLOORS");
+        static bool done_f = false;
+        if (floors != nullptr && !done_f) {
+            float ft = 0, fx = 0, fz = 0;
+            std::sscanf(floors, "%f,%f,%f", &ft, &fx, &fz);
+            const uint32_t track = rd32(0x800A0D60);
+            if (secs >= ft && valid_ptr(track)) {
+                done_f = true;
+                const int nseg = Track::SegmentCount::get(track);
+                const uint32_t segs = Track::Segments::get(track);
+                for (int i = 0; i < nseg; i++) {
+                    const uint32_t seg = segs + TrackSegment::Size * i;
+                    const uint32_t verts = TrackSegment::Verts::get(seg), tris = TrackSegment::Faces::get(seg), batches = TrackSegment::Batches::get(seg);
+                    const int nb = TrackSegment::BatchCount::get(seg);
+                    for (int b = 0; b < nb; b++) {
+                        const uint32_t bt = batches + TrackBatch::Size * b;
+                        const int vo = TrackBatch::VertOffset::get(bt), fo = TrackBatch::FaceOffset::get(bt);
+                        const int fn = TrackBatch::FaceOffset::get(bt + TrackBatch::Size); // the next batch's
+                        for (int f = fo; f < fn; f++) {
+                            float px[3], py[3], pz[3];
+                            for (int k = 0; k < 3; k++) {
+                                const uint32_t v = verts + TrackVertex::Size * (vo + TrackFace::Vertex::get(tris + TrackFace::Size * f, k));
+                                px[k] = (float)TrackVertex::X::get(v); py[k] = (float)TrackVertex::Y::get(v); pz[k] = (float)TrackVertex::Z::get(v);
+                            }
+                            const float d = (pz[1] - pz[2]) * (px[0] - px[2]) + (px[2] - px[1]) * (pz[0] - pz[2]);
+                            if (std::fabs(d) < 1e-3f) continue;
+                            const float w0 = ((pz[1] - pz[2]) * (fx - px[2]) + (px[2] - px[1]) * (fz - pz[2])) / d;
+                            const float w1 = ((pz[2] - pz[0]) * (fx - px[2]) + (px[0] - px[2]) * (fz - pz[2])) / d;
+                            const float w2 = 1.0f - w0 - w1;
+                            if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) continue;
+                            std::fprintf(stderr, "[jfg] floor at %.0f %.0f: y %.1f seg %d batch %d flags %08X tex %d\n", fx, fz,
+                                         w0 * py[0] + w1 * py[1] + w2 * py[2], i, b, TrackBatch::Flags::get(bt), (int)TrackBatch::Texture::get(bt));
+                        }
+                    }
+                }
+            }
+        }
         if (tele != nullptr && !done_t && g_cam.player != 0) {
             float t = 0, x = 0, y = 0, z = 0;
             std::sscanf(tele, "%f,%f,%f,%f", &t, &x, &y, &z);
