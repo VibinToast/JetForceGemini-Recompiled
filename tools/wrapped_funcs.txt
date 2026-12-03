@@ -27,6 +27,10 @@ mempool_init
 # Gore options (jfg_gore.cpp)
 bloodSpurtUpdateAll
 
+# High Fidelity water: characters' ripples disturb its surface and their sprites aren't drawn over it (jfg_hifi_water.cpp)
+wakeUpdateRipple
+wakeDrawRipple
+
 # Calls between overlays from code a mod hook regenerated (jfg_mods.cpp)
 TrapDanglingJump
 

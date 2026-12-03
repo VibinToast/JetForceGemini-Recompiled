@@ -59,7 +59,7 @@ extern std::atomic<float> rt64_jfg_hifi_lift[3], rt64_jfg_hifi_gain[3];
 extern std::atomic<float> rt64_jfg_hifi_sun, rt64_jfg_hifi_sky, rt64_jfg_hifi_ambient;
 extern std::atomic<int> rt64_jfg_hifi_sky_on;
 extern std::atomic<float> rt64_jfg_hifi_grass[9];
-extern std::atomic<float> rt64_jfg_hifi_water[13];
+extern std::atomic<float> rt64_jfg_hifi_water[14];
 extern std::atomic<float> rt64_jfg_hifi_fire[8];
 extern std::atomic<float> rt64_jfg_hifi_air[7];
 extern std::atomic<float> rt64_jfg_hifi_rain[10];
@@ -554,11 +554,12 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     }
     {
         static const char* const hifi_water_env = std::getenv("JFG_HIFI_WATER"); // 0: the game's water, for comparing
-        const float water_params[13] = { (s.hifi_water.load() && (hifi_water_env == nullptr || std::atoi(hifi_water_env) != 0)) ? 1.0f : 0.0f,
+        const float water_params[14] = { (s.hifi_water.load() && (hifi_water_env == nullptr || std::atoi(hifi_water_env) != 0)) ? 1.0f : 0.0f,
             s.hifi_water_ripple.load() / 100.0f, s.hifi_water_speed.load() / 100.0f, (float)s.hifi_water_clarity.load(),
             s.hifi_water_r.load() / 100.0f, s.hifi_water_g.load() / 100.0f, s.hifi_water_b.load() / 100.0f, s.hifi_water_game.load() / 100.0f,
-            s.hifi_water_refract.load() / 100.0f, s.hifi_water_reflect.load() / 100.0f, s.hifi_water_foam.load() / 100.0f, s.hifi_water_caustics.load() / 100.0f, s.hifi_water_glints.load() / 100.0f };
-        for (int i = 0; i < 13; i++) rt64_jfg_hifi_water[i].store(water_params[i], std::memory_order_relaxed);
+            s.hifi_water_refract.load() / 100.0f, s.hifi_water_reflect.load() / 100.0f, s.hifi_water_foam.load() / 100.0f, s.hifi_water_caustics.load() / 100.0f, s.hifi_water_glints.load() / 100.0f,
+            s.hifi_water_rings.load() / 100.0f };
+        for (int i = 0; i < 14; i++) rt64_jfg_hifi_water[i].store(water_params[i], std::memory_order_relaxed);
     }
     {
         static const char* const hifi_fire_env = std::getenv("JFG_HIFI_FIRE"); // 0: the game's fire, for comparing

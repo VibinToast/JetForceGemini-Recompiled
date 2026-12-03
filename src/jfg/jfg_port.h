@@ -279,6 +279,7 @@ struct LightingSettings {
     std::atomic<bool> hifi_water{ true };    // ... water: ripples, refraction, colour by depth, foam, caustics and glints
     std::atomic<int> hifi_water_ripple{ 100 }, hifi_water_speed{ 100 }, hifi_water_clarity{ 35 }, hifi_water_r{ 8 }, hifi_water_g{ 42 }, hifi_water_b{ 45 }, hifi_water_game{ 0 };
     std::atomic<int> hifi_water_refract{ 100 }, hifi_water_reflect{ 100 }, hifi_water_foam{ 100 }, hifi_water_caustics{ 100 }, hifi_water_glints{ 100 };
+    std::atomic<int> hifi_water_rings{ 100 }; // rings from characters in it, in place of the game's ripple sprites (0 = those)
     std::atomic<bool> hifi_fire{ true };     // ... fire: glowing flames with soft edges, embers, smoke and heat haze
     std::atomic<int> hifi_fire_glow{ 100 }, hifi_fire_motion{ 100 }, hifi_fire_soft{ 100 }, hifi_fire_embers{ 100 }, hifi_fire_smoke{ 100 }, hifi_fire_haze{ 100 }, hifi_fire_flicker{ 100 };
     std::atomic<bool> hifi_air{ true };      // ... air: fog lit by the sun (shafts), thinning with height, from the level's own fog

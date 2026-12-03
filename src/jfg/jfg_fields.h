@@ -101,8 +101,16 @@ using Def        = Field<uint32_t, 0x40>;  // its definition (ObjDef)
 using Kind       = Field<int16_t, 0x48>;   // object type: its behaviour (ObjDef::Behaviour), which code runs it
 using Damage     = Field<uint32_t, 0x4C>;  // its damage data (Damage), 0 = none
 using Shadow     = Field<uint32_t, 0x50>;  // its shadow data, 0 = no shadow
+using RippleData = Field<uint32_t, 0x58>;  // for a kind that has one (the heroes): its water ripple (WaterRipple), else 0
 using Data       = Field<uint32_t, 0x68>;  // its kind's own data (PlayerData, SquadMemberData, SquadronData, BoltData, MineData, ...)
 using Models     = Field<uint32_t, 0x6C>;  // for a 3D model object: its model instances (ModelInstance pointers)
+}
+
+// An object's water ripple (Obj::RippleData): the ring the game draws round it while it stands in shallow water, and the
+// trail it leaves there. Its owner's code sets both fields every tick, right before the ripple's update.
+namespace WaterRipple {
+using Wanted = Field<uint8_t, 0x75>; // 1 while its owner stands in shallow water
+using WaterY = Field<float, 0x80>;   // the water's height under it
 }
 
 // An object definition (Obj::Def), shared by every object of a kind.

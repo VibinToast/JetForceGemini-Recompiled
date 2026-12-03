@@ -1,0 +1,149 @@
+// Jet Force Gemini port: High Fidelity's water and the characters in it.
+//
+// The game marks a character standing in shallow water with a ring sprite round it and a textured trail behind it (its
+// ripple data, Obj::RippleData). The character's own code says each tick whether it stands in water and how high the water
+// is there; wakeUpdateRipple(obj, frames) then fades the ring, moves it and adds to the trail, and
+// wakeDrawRipple(ripple, &gfx) draws both. High Fidelity's water (RT64 RasterPS jfgHifiWater) has a surface of its own,
+// so while it is drawn the sprites are left out and the same moments disturb that surface instead: a ring spreads from
+// every step through the water, a bigger one with foam from where a character comes down into it, one from where it
+// jumps out, and a faint one now and then while it stands still (rt64_jfg_hifi_ripple; RasterPS jfgWaterRings draws them).
+// Both functions are wrapped (tools/wrapped_funcs.txt). With High Fidelity or its water off, or the Water page's
+// "Characters' rings" at 0, the game's own sprites are drawn as ever.
+//
+// Test switch: JFG_DEBUG_RIPPLES=1 logs every ring sent ("[ripple] step / landing / out / still").
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+#include "jfg_fields.h"
+#include "jfg_game.h"
+#include "jfg_hooks.h"
+#include "jfg_port.h"
+#include "jfg_rt64.h"
+
+namespace jfg {
+
+namespace {
+
+// A character the water knows: where it was a tick ago and whether it was in the water then.
+struct Wader {
+    uint32_t obj = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    bool in_water = false;
+    bool left_foot = false;
+    float walked = 0.0f;       // through the water since its last ring
+    double last_ring = -10.0;  // seconds
+    double last_change = -10.0; // when it last came into the water or left it
+    double last_seen = -10.0;
+};
+
+std::array<Wader, 8> g_waders;
+
+double seconds_now() {
+    static const auto start = std::chrono::steady_clock::now();
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+// The character's entry, or the one unused longest for a character not seen in the last half second.
+Wader& wader_of(uint32_t obj, double now, bool& fresh) {
+    Wader* oldest = &g_waders[0];
+    for (Wader& w : g_waders) {
+        if (w.obj == obj && now - w.last_seen < 0.5) { fresh = false; return w; }
+        if (w.last_seen < oldest->last_seen) oldest = &w;
+    }
+    *oldest = Wader{};
+    oldest->obj = obj;
+    fresh = true;
+    return *oldest;
+}
+
+void send_ring(const char* what, float x, float y, float z, float strength) {
+    static const bool log = std::getenv("JFG_DEBUG_RIPPLES") != nullptr;
+    if (log) std::fprintf(stderr, "[ripple] %s at %.0f %.0f %.0f strength %.2f\n", what, x, y, z, strength);
+    rt64_jfg_hifi_ripple(x, y, z, strength);
+}
+
+// The water shows rings itself: High Fidelity has drawn a scene with its water in the last third of a second, and the rings
+// aren't switched off. (Game thread only.)
+bool water_shows_rings() {
+    static uint32_t scenes_seen = 0;
+    static double seen_at = -10.0;
+    const uint32_t scenes = rt64_jfg_hifi_water_scenes.load(std::memory_order_relaxed);
+    const double now = seconds_now();
+    if (scenes != scenes_seen) { scenes_seen = scenes; seen_at = now; }
+    return now - seen_at < 0.33 && lighting_settings().hifi_water_rings.load() > 0;
+}
+
+// After the game's own update of a character's ripple: what the character did to the water this tick.
+void water_rings_tick(uint32_t obj) {
+    if (!valid_ptr(obj)) return;
+    const uint32_t ripple = Obj::RippleData::get(obj);
+    if (!valid_ptr(ripple)) return;
+    const double now = seconds_now();
+    bool fresh = false;
+    Wader& w = wader_of(obj, now, fresh);
+    const float x = Obj::PosX::get(obj), y = Obj::PosY::get(obj), z = Obj::PosZ::get(obj);
+    const float water_y = WaterRipple::WaterY::get(ripple);
+    // In it: the game says it stands in shallow water, and its feet are under the surface (a jump takes them out).
+    const bool in_water = WaterRipple::Wanted::get(ripple) != 0 && y < water_y + 1.0f;
+    if (!fresh) {
+        const float dt = (float)std::clamp(now - w.last_seen, 1.0 / 240.0, 0.25);
+        const float dx = x - w.x, dz = z - w.z;
+        const float step = std::sqrt(dx * dx + dz * dz);
+        const bool settled = now - w.last_change > 0.2; // a foot hovering at the surface doesn't count as a jump every tick
+        if (in_water && !w.in_water) {
+            // Came into it: down from a jump or a ledge (the faster, the bigger), or on foot from the shore.
+            const float fall = (w.y - y) / dt; // units a second
+            if (settled) send_ring((fall > 60.0f) ? "landing" : "wading in", x, water_y, z, (fall > 60.0f) ? std::clamp(1.5f + fall / 400.0f, 1.6f, 3.0f) : 0.8f);
+            w.walked = 0.0f;
+            w.last_ring = now;
+            w.last_change = now;
+        }
+        else if (in_water) {
+            constexpr float Stride = 15.0f;
+            if (step < 80.0f) w.walked += step; // further in a tick is a warp
+            if (w.walked >= Stride) {
+                // A foot each side of its path, harder the faster it goes.
+                w.walked = 0.0f;
+                w.left_foot = !w.left_foot;
+                const float side = (w.left_foot ? 2.5f : -2.5f) / std::max(step, 0.01f);
+                send_ring("step", x - dz * side, water_y, z + dx * side, std::clamp(0.45f + step / dt / 300.0f, 0.5f, 1.1f));
+                w.last_ring = now;
+            }
+            else if (now - w.last_ring > 1.3) {
+                // Standing in it: a body never keeps water quite still.
+                send_ring("still", x, water_y, z, 0.22f);
+                w.last_ring = now;
+            }
+        }
+        else if (w.in_water && y >= water_y + 1.0f) {
+            if (settled) send_ring("out", x, water_y, z, 1.0f); // jumped out of it
+            w.last_ring = now;
+            w.last_change = now;
+        }
+    }
+    w.x = x; w.y = y; w.z = z;
+    w.in_water = in_water;
+    w.last_seen = now;
+}
+
+} // namespace
+
+} // namespace jfg
+
+JFG_WRAP(wakeUpdateRipple) {
+    jfg::g_rdram = rdram;
+    const uint32_t obj = (uint32_t)ctx->r4;
+    wakeUpdateRipple_orig(rdram, ctx);
+    if (jfg::water_shows_rings()) jfg::water_rings_tick(obj);
+}
+
+JFG_WRAP(wakeDrawRipple) {
+    jfg::g_rdram = rdram;
+    if (jfg::water_shows_rings()) return; // the water shows them itself
+    wakeDrawRipple_orig(rdram, ctx);
+}
