@@ -4,9 +4,11 @@
 // ripple data, Obj::RippleData). The character's own code says each tick whether it stands in water and how high the water
 // is there; wakeUpdateRipple(obj, frames) then fades the ring, moves it and adds to the trail, and
 // wakeDrawRipple(ripple, &gfx) draws both. High Fidelity's water (RT64 RasterPS jfgHifiWater) has a surface of its own,
-// so while it is drawn the sprites are left out and the same moments disturb that surface instead: a ring spreads from
-// every step through the water, a bigger one with foam from where a character comes down into it, one from where it
-// jumps out, and a faint one now and then while it stands still (rt64_jfg_hifi_ripple; RasterPS jfgWaterRings draws them).
+// so while it is drawn the sprites are left out and the same moments disturb that surface instead: a wake opens behind a
+// character moving through the water (higher and wider the faster it goes), a ring spreads from where it comes down into
+// it (bigger and longer-lived the faster it fell, with foam), another from where it jumps out, and a faint one now and
+// then while it stands still (rt64_jfg_hifi_ripple; RasterPS jfgWaterRings draws them). A ring a step, as first built,
+// read as drops falling in a row, not as legs pushing through water.
 // Both functions are wrapped (tools/wrapped_funcs.txt). With High Fidelity or its water off, or the Water page's
 // "Characters' rings" at 0, the game's own sprites are drawn as ever.
 //
@@ -39,8 +41,7 @@ struct Wader {
     uint32_t obj = 0;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     bool in_water = false;
-    bool left_foot = false;
-    float walked = 0.0f;       // through the water since its last ring
+    float wake_x = 0.0f, wake_z = 0.0f; // where its wake's last piece was left
     float fall = 0.0f;         // how fast it came down in its last tick (units a frame)
     double last_ring = -10.0;  // seconds
     double last_change = -10.0; // when it last came into the water or left it
@@ -67,10 +68,11 @@ Wader& wader_of(uint32_t obj, double now, bool& fresh) {
     return *oldest;
 }
 
-void send_ring(const char* what, float x, float y, float z, float strength) {
+void send_ring(const char* what, float x, float y, float z, float strength, float dir_x = 0.0f, float dir_z = 0.0f, float speed = 0.0f) {
     static const bool log = std::getenv("JFG_DEBUG_RIPPLES") != nullptr;
-    if (log) std::fprintf(stderr, "[ripple] %s at %.0f %.0f %.0f strength %.2f\n", what, x, y, z, strength);
-    rt64_jfg_hifi_ripple(x, y, z, strength);
+    if (log && speed > 0.0f) std::fprintf(stderr, "[ripple] %s at %.0f %.0f %.0f strength %.2f going %.2f %.2f at %.0f\n", what, x, y, z, strength, dir_x, dir_z, speed);
+    else if (log) std::fprintf(stderr, "[ripple] %s at %.0f %.0f %.0f strength %.2f\n", what, x, y, z, strength);
+    rt64_jfg_hifi_ripple(x, y, z, strength, dir_x, dir_z, speed);
 }
 
 // The water shows rings itself: High Fidelity has drawn a scene with its water in the last third of a second, and the rings
@@ -105,22 +107,24 @@ void water_rings_tick(uint32_t obj, int frames) {
         const bool settled = now - w.last_change > 0.2; // a foot hovering at the surface doesn't count as a jump every tick
         if (in_water && !w.in_water) {
             // Came into it: down from a jump or a ledge (the faster, the bigger), or on foot from the shore.
-            // The tick it comes in, the bed may already have stopped it: the tick before counts too.
+            // The tick it comes in, the bed may already have stopped it: the tick before counts too. The faster it came
+            // down, the harder it hits: a hop is 1.5 or so, a jump's landing about 1.9, a drop from a ledge up to 4.
             const float fall = std::max((w.y - y) * per_frame, w.fall); // units a frame
-            if (settled) send_ring((fall > 1.0f) ? "landing" : "wading in", x, water_y, z, (fall > 1.0f) ? std::clamp(1.2f + fall * 0.2f, 1.6f, 3.0f) : 0.8f);
-            w.walked = 0.0f;
+            if (settled) send_ring((fall > 1.0f) ? "landing" : "wading in", x, water_y, z, (fall > 1.0f) ? std::clamp(1.0f + fall * 0.1f, 1.2f, 4.0f) : 0.8f);
+            w.wake_x = x; w.wake_z = z;
             w.last_ring = now;
             w.last_change = now;
         }
         else if (in_water) {
-            constexpr float Stride = 15.0f;
-            if (step < 80.0f) w.walked += step; // further in a tick is a warp
-            if (w.walked >= Stride) {
-                // A foot each side of its path, harder the faster it goes.
-                w.walked = 0.0f;
-                w.left_foot = !w.left_foot;
-                const float side = (w.left_foot ? 2.5f : -2.5f) / std::max(step, 0.01f);
-                send_ring("step", x - dz * side, water_y, z + dx * side, std::clamp(0.45f + step * per_frame * 0.15f, 0.5f, 1.1f));
+            // Moving through it: a piece of its wake every few units of its path, the way it goes there and as fast.
+            const float wx = x - w.wake_x, wz = z - w.wake_z;
+            const float gone = std::sqrt(wx * wx + wz * wz);
+            const float speed = step * per_frame * 60.0f; // units a second
+            if (gone > 120.0f) { w.wake_x = x; w.wake_z = z; } // a warp
+            else if (gone >= 6.0f && speed > 12.0f) {
+                // Higher the faster it goes, and by its length: pieces lie further apart at a run than at a walk.
+                send_ring("wake", x, water_y, z, std::clamp(speed / 220.0f, 0.25f, 1.2f) * (gone / 14.0f), wx / gone, wz / gone, speed);
+                w.wake_x = x; w.wake_z = z;
                 w.last_ring = now;
             }
             else if (now - w.last_ring > 1.3) {
@@ -130,7 +134,9 @@ void water_rings_tick(uint32_t obj, int frames) {
             }
         }
         else if (w.in_water && y >= water_y + 1.0f) {
-            if (settled) send_ring("out", x, water_y, z, 1.0f); // jumped out of it
+            // Jumped out of it: harder the faster it left.
+            const float up = std::max((y - w.y) * per_frame, 0.0f); // units a frame
+            if (settled) send_ring("out", x, water_y, z, std::clamp(0.5f + up * 0.08f, 0.6f, 1.6f));
             w.last_ring = now;
             w.last_change = now;
         }

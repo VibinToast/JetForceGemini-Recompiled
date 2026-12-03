@@ -37,8 +37,10 @@ extern std::atomic<uint32_t> rt64_jfg_fog_color;
 extern std::atomic<int> rt64_jfg_vignette;
 extern std::atomic<int> rt64_jfg_float_wanted; // High Fidelity, read once when the renderer starts
 extern std::atomic<uint32_t> rt64_jfg_hifi_water_scenes; // scenes drawn with High Fidelity's water so far (jfg_hifi_water.cpp)
-// Something disturbed High Fidelity's water at x, z, where its surface is at y: a ring spreads from there (strength about
-// 1 for a step through it, 1.6 to 3 for a landing in it, which also leaves foam). Any thread.
-void rt64_jfg_hifi_ripple(float x, float y, float z, float strength);
+// Something disturbed High Fidelity's water at x, z, where its surface is at y. With speed 0 a ring spreads from there:
+// strength under 1 for a body standing in it, 1.2 to 4 for a landing by how fast it came down (bigger, longer-lived rings,
+// foam and more spray the harder). With a speed (units a second) and the unit direction it went, it is a piece of the
+// wake of something moving through the water: send one every few units of its path. Any thread.
+void rt64_jfg_hifi_ripple(float x, float y, float z, float strength, float dirX, float dirZ, float speed);
 extern std::atomic<float> rt64_jfg_vignette_strength;
 extern std::atomic<float> rt64_jfg_vignette_size;

@@ -228,8 +228,8 @@ std::vector<Setting>& settings_table() {
         { "hifi_water_caustics", "Caustics (%)", &s.hifi_water_caustics, nullptr, 0, 300, Group::HifiWater, false, "Moving light on the ground under the water." },
         { "hifi_water_glints", "Sun glints (%)", &s.hifi_water_glints, nullptr, 0, 300, Group::HifiWater, false, "" },
         { "hifi_water_rings", "Characters' rings (%)", &s.hifi_water_rings, nullptr, 0, 300, Group::HifiWater, false,
-          "Rings spread over the water from a character's steps through it, and a splash from where it lands in it. "
-          "0: the game's own ripple sprites instead." },
+          "A character moving through the water leaves a wake, and a ring spreads from where it lands in it, bigger the "
+          "faster it was going; both throw up spray. 0: the game's own ripple and splash sprites instead." },
         { "hifi_fire", "Fire", nullptr, &s.hifi_fire, 0, 1, Group::HifiFire, false,
           "Flames (found by their flickering light) glow, move and meet the ground softly, with embers, smoke and heat haze. Off: the game's own fire." },
         { "hifi_fire_glow", "Flame glow (%)", &s.hifi_fire_glow, nullptr, 0, 300, Group::HifiFire, false, "How bright the flames are, which also makes them bloom." },
