@@ -345,6 +345,7 @@ static bool msaa2x_supported = false;
 static bool msaa4x_supported = false;
 static bool msaa8x_supported = false;
 static bool sample_positions_supported = false;
+static bool msaa_support_known = false; // JFG PORT: set once the renderer has said what the card can do (update_supported_options)
 
 static bool cont_active = true;
 
@@ -969,8 +970,13 @@ static const UpstreamOption upstream_options[] = {
         [](int v) {
             using ultramodern::renderer::Antialiasing;
             Antialiasing want = v >= 2 ? Antialiasing::MSAA4X : v == 1 ? Antialiasing::MSAA2X : Antialiasing::None;
-            if (want == Antialiasing::MSAA4X && !msaa4x_supported) want = Antialiasing::MSAA2X;
-            if (want == Antialiasing::MSAA2X && !msaa2x_supported) want = Antialiasing::None;
+            // The menu writes back what it shows when it's built, before the renderer has said what the card can do:
+            // that changes nothing (it turned multisampling off at every start, the fallbacks below taking it for unsupported).
+            if (want == new_options.msaa_option) {
+                return;
+            }
+            if (msaa_support_known && want == Antialiasing::MSAA4X && !msaa4x_supported) want = Antialiasing::MSAA2X;
+            if (msaa_support_known && want == Antialiasing::MSAA2X && !msaa2x_supported) want = Antialiasing::None;
             new_options.msaa_option = want;
             set_graphics_now();
         } },
@@ -1761,6 +1767,7 @@ void recompui::update_supported_options() {
     msaa4x_supported = dino::renderer::RT64MaxMSAA() >= RT64::UserConfiguration::Antialiasing::MSAA4X;
     msaa8x_supported = dino::renderer::RT64MaxMSAA() >= RT64::UserConfiguration::Antialiasing::MSAA8X;
     sample_positions_supported = dino::renderer::RT64SamplePositionsSupported();
+    msaa_support_known = true;
     
     new_options = ultramodern::renderer::get_graphics_config();
 
