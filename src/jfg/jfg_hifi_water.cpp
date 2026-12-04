@@ -17,7 +17,14 @@
 // the droplets started at the surface by a hero's feet or a splash (dropletAdd: droplets falling from above are left,
 // they start off the surface), and the particles of a hero stepping in slowly (partUpdateTriggers with its trigger 0x40).
 //
-// Test switch: JFG_DEBUG_RIPPLES=1 logs every ring sent ("[ripple] step / landing / out / still").
+// The view from under water is High Fidelity's too. The game's own: while the camera is under a water surface the level's
+// draw (func_800127A4_133A4, for a single screen) lays bands of blue over the picture, row by row. RT64 draws that view
+// itself (HifiUnder.hlsl) from the eye it draws with, the fly camera's and the in-between frames' included, but can't ask
+// the level where its water is; the game can. So RT64 sends its eye, and each frame the game would have drawn its bands
+// this asks its floor search for the water surface over that eye and sends back the height.
+//
+// Test switch: JFG_DEBUG_RIPPLES=1 logs every ring sent ("[ripple] wake / landing / out / surge / still"); 2 also logs each
+// tick a character in the water moves up or down fast.
 
 #include <algorithm>
 #include <array>
@@ -25,12 +32,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "jfg_fields.h"
 #include "jfg_game.h"
 #include "jfg_hooks.h"
 #include "jfg_port.h"
 #include "jfg_rt64.h"
+
+extern "C" void trackPolyHeight(uint8_t* rdram, recomp_context* ctx);
 
 namespace jfg {
 
@@ -44,6 +54,8 @@ struct Wader {
     float wake_x = 0.0f, wake_z = 0.0f; // where its wake's last piece was left
     float fall = 0.0f;         // how fast it came down in its last tick (units a frame)
     double last_ring = -10.0;  // seconds
+    double last_surge = -10.0; // when it last threw itself up out of a swim
+    bool risen = false;        // ... and hasn't come back down yet
     double last_change = -10.0; // when it last came into the water or left it
     double last_seen = -10.0;
 };
@@ -75,15 +87,40 @@ void send_ring(const char* what, float x, float y, float z, float strength, floa
     rt64_jfg_hifi_ripple(x, y, z, strength, dir_x, dir_z, speed);
 }
 
-// The water shows rings itself: High Fidelity has drawn a scene with its water in the last third of a second, and the rings
-// aren't switched off. (Game thread only.)
-bool water_shows_rings() {
+// The water is High Fidelity's: it has drawn a scene with its water in the last third of a second. (Game thread only.)
+bool water_is_hifi() {
     static uint32_t scenes_seen = 0;
     static double seen_at = -10.0;
     const uint32_t scenes = rt64_jfg_hifi_water_scenes.load(std::memory_order_relaxed);
     const double now = seconds_now();
     if (scenes != scenes_seen) { scenes_seen = scenes; seen_at = now; }
-    return now - seen_at < 0.33 && lighting_settings().hifi_water_rings.load() > 0;
+    return now - seen_at < 0.33;
+}
+
+// ... and shows rings itself: they aren't switched off.
+bool water_shows_rings() {
+    return water_is_hifi() && lighting_settings().hifi_water_rings.load() > 0;
+}
+
+// The water surface over the eye RT64 draws with, for its view from under water: the game's own floor search, asked for
+// the level's water (its batch flag 0x2000), as the game asks it for its own camera.
+void water_over_eye(recomp_context* ctx) {
+    const recomp_context saved = *ctx;
+    const uint32_t out_y = ((uint32_t)ctx->r29 - 0x40u) & ~0x7u; // inside the gap call_game leaves below $sp
+    const float ex = rt64_jfg_hifi_eye[0].load(std::memory_order_relaxed), ez = rt64_jfg_hifi_eye[2].load(std::memory_order_relaxed);
+    std::memcpy(&ctx->f12.u32l, &ex, sizeof(float));
+    std::memcpy(&ctx->f14.u32l, &ez, sizeof(float));
+    // call_game puts the integer arguments in a0..a3; trackPolyHeight's are x ($f12), z ($f14), outY (a2), mask (a3).
+    const uint32_t flags = call_game(trackPolyHeight, ctx, { 0u, 0u, out_y, 0x2000u });
+    const float water_y = rdf(out_y);
+    *ctx = saved;
+    if ((flags & 0x2000u) != 0) {
+        rt64_jfg_hifi_under_y.store(water_y, std::memory_order_relaxed);
+        rt64_jfg_hifi_under_at.store(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
+    }
+    else {
+        rt64_jfg_hifi_under_at.store(0, std::memory_order_relaxed);
+    }
 }
 
 // After the game's own update of a character's ripple: what the character did to the water this tick, which stood for
@@ -98,8 +135,10 @@ void water_rings_tick(uint32_t obj, int frames) {
     Wader& w = wader_of(obj, now, fresh);
     const float x = Obj::PosX::get(obj), y = Obj::PosY::get(obj), z = Obj::PosZ::get(obj);
     const float water_y = WaterRipple::WaterY::get(ripple);
-    // In it: the game says it stands in shallow water, and its feet are under the surface (a jump takes them out).
-    const bool in_water = WaterRipple::Wanted::get(ripple) != 0 && y < water_y + 1.0f;
+    // In it: the game says it stands in shallow water or swims at the surface, and its feet are under the surface (a jump
+    // takes them out). The game's word stops once the feet are 50 units under, which a swimmer's are for a moment after
+    // every hop: still in it then, or each hop counted as wading in again.
+    const bool in_water = y < water_y + 1.0f && (WaterRipple::Wanted::get(ripple) != 0 || (!fresh && w.in_water && water_y - y > 40.0f && water_y - y < 80.0f));
     if (!fresh) {
         const float per_frame = 1.0f / (float)std::clamp(frames, 1, 6);
         const float dx = x - w.x, dz = z - w.z;
@@ -116,6 +155,29 @@ void water_rings_tick(uint32_t obj, int frames) {
             w.last_change = now;
         }
         else if (in_water) {
+            // Swimming, its feet never leave the water, but its body does when it throws itself up: the water is pushed off
+            // where it rose, and hit again where it comes back down. A swimmer's jump is a hop: it rises about a unit a
+            // frame for a few ticks, 4 units in all (measured, level 229); floating it doesn't move up or down at all.
+            // (A swimmer's feet are 45 units and more under the surface; a wader's never 20.)
+            const float feet_under = water_y - y;
+            const float up = (y - w.y) * per_frame; // units a frame
+            static const bool trace = std::getenv("JFG_DEBUG_RIPPLES") != nullptr && std::atoi(std::getenv("JFG_DEBUG_RIPPLES")) >= 2;
+            if (trace && std::fabs(up) > 0.5f) std::fprintf(stderr, "[ripple] tick: up %.2f a frame, feet %.1f under\n", up, feet_under);
+            if (feet_under > 20.0f && up > 0.6f && now - w.last_surge > 0.5) {
+                send_ring("surge", x, water_y, z, std::clamp(1.4f + up * 0.4f, 1.6f, 3.0f));
+                w.last_surge = now;
+                w.last_ring = now;
+                w.risen = true;
+            }
+            else if (w.risen && up < -1.0f && now - w.last_surge > 0.25) {
+                send_ring("falling back", x, water_y, z, std::clamp(1.0f - up * 0.12f, 1.3f, 3.0f));
+                w.last_ring = now;
+                w.risen = false;
+            }
+            else if (w.risen && now - w.last_surge > 2.0) {
+                w.risen = false;
+            }
+
             // Moving through it: a piece of its wake every few units of its path, the way it goes there and as fast.
             const float wx = x - w.wake_x, wz = z - w.wake_z;
             const float gone = std::sqrt(wx * wx + wz * wz);
@@ -134,9 +196,10 @@ void water_rings_tick(uint32_t obj, int frames) {
             }
         }
         else if (w.in_water && y >= water_y + 1.0f) {
-            // Jumped out of it: harder the faster it left.
+            // Jumped out of it: the water it stood in is pushed off and pulled up after it, as hard as a landing at that
+            // speed. (At a third of that the ring it left was barely there.)
             const float up = std::max((y - w.y) * per_frame, 0.0f); // units a frame
-            if (settled) send_ring("out", x, water_y, z, std::clamp(0.5f + up * 0.08f, 0.6f, 1.6f));
+            if (settled) send_ring("out", x, water_y, z, std::clamp(1.0f + up * 0.12f, 1.4f, 3.0f));
             w.last_ring = now;
             w.last_change = now;
         }
@@ -157,6 +220,16 @@ JFG_WRAP(wakeUpdateRipple) {
     const int frames = (int)(int32_t)ctx->r5;
     wakeUpdateRipple_orig(rdram, ctx);
     if (jfg::water_shows_rings()) jfg::water_rings_tick(obj, frames);
+}
+
+// func_800127A4_133A4(): the game's view from under water, the bands of blue. High Fidelity draws its own.
+JFG_WRAP(func_800127A4_133A4) {
+    jfg::g_rdram = rdram;
+    if (jfg::water_is_hifi()) {
+        jfg::water_over_eye(ctx);
+        return;
+    }
+    func_800127A4_133A4_orig(rdram, ctx);
 }
 
 JFG_WRAP(wakeDrawRipple) {

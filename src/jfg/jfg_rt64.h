@@ -42,5 +42,10 @@ extern std::atomic<uint32_t> rt64_jfg_hifi_water_scenes; // scenes drawn with Hi
 // foam and more spray the harder). With a speed (units a second) and the unit direction it went, it is a piece of the
 // wake of something moving through the water: send one every few units of its path. Any thread.
 void rt64_jfg_hifi_ripple(float x, float y, float z, float strength, float dirX, float dirZ, float speed);
+// The view from under water: the eye RT64 last drew with, and the port's answer: the height of the water surface over it
+// and when that was found (steady clock, milliseconds; 0 = none there). jfg_hifi_water.cpp.
+extern std::atomic<float> rt64_jfg_hifi_eye[3];
+extern std::atomic<float> rt64_jfg_hifi_under_y;
+extern std::atomic<int64_t> rt64_jfg_hifi_under_at;
 extern std::atomic<float> rt64_jfg_vignette_strength;
 extern std::atomic<float> rt64_jfg_vignette_size;

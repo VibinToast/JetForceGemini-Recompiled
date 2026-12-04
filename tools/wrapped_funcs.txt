@@ -27,9 +27,11 @@ mempool_init
 # Gore options (jfg_gore.cpp)
 bloodSpurtUpdateAll
 
-# High Fidelity water: characters' ripples disturb its surface and their sprites aren't drawn over it (jfg_hifi_water.cpp)
+# High Fidelity water: characters' ripples disturb its surface and their sprites aren't drawn over it, and the view from
+# under it is its own (jfg_hifi_water.cpp)
 wakeUpdateRipple
 wakeDrawRipple
+func_800127A4_133A4
 splashInit
 dropletAdd
 partUpdateTriggers
