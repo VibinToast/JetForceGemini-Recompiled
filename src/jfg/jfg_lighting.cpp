@@ -63,6 +63,7 @@ extern std::atomic<float> rt64_jfg_hifi_water[14];
 extern std::atomic<float> rt64_jfg_hifi_fire[8];
 extern std::atomic<float> rt64_jfg_hifi_air[7];
 extern std::atomic<float> rt64_jfg_hifi_rain[10];
+extern std::atomic<float> rt64_jfg_hifi_taa[3];
 void rt64_jfg_grass_set_textures(const std::vector<uint64_t>& hashes, const std::vector<uint64_t>& always_thick); // lib/rt64
 extern std::atomic<float> rt64_jfg_hifi_sky_params[11];
 extern std::atomic<float> rt64_jfg_hifi_clouds, rt64_jfg_hifi_cloud_thickness, rt64_jfg_hifi_wind, rt64_jfg_hifi_wind_dir, rt64_jfg_hifi_cloud_shadows;
@@ -622,6 +623,12 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
         const float rain_params[10] = { (s.hifi_rain.load() && hifi_active()) ? 1.0f : 0.0f, density, wind_x, wind_z, wet, flash, storm,
             s.hifi_rain_amount.load() / 100.0f, s.hifi_wetness.load() / 100.0f, s.hifi_puddles.load() / 100.0f };
         for (int i = 0; i < 10; i++) rt64_jfg_hifi_rain[i].store(rain_params[i], std::memory_order_relaxed);
+    }
+    {
+        static const char* const hifi_taa_env = std::getenv("JFG_HIFI_TAA"); // 0: off, for comparing
+        rt64_jfg_hifi_taa[0].store((s.hifi_taa.load() && (hifi_taa_env == nullptr || std::atoi(hifi_taa_env) != 0)) ? 1.0f : 0.0f, std::memory_order_relaxed);
+        rt64_jfg_hifi_taa[1].store(std::clamp(s.hifi_taa_blend.load(), 2, 100) / 100.0f, std::memory_order_relaxed);
+        rt64_jfg_hifi_taa[2].store(std::clamp(s.hifi_taa_sharpen.load(), 0, 100) / 100.0f, std::memory_order_relaxed);
     }
     {
         const float air_params[7] = { s.hifi_air.load() ? 1.0f : 0.0f, s.hifi_air_amount.load() / 100.0f, (float)s.hifi_air_height.load(),

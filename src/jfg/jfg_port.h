@@ -287,6 +287,9 @@ struct LightingSettings {
     std::atomic<bool> hifi_rain{ true };     // ... weather: the game's rain drawn anew, everything getting wet, lightning
     std::atomic<int> hifi_weather{ 0 };      // this level's own weather on top of the game's: 0 the game's, 1 light rain, 2 heavy rain, 3 storm
     std::atomic<int> hifi_rain_amount{ 100 }, hifi_wetness{ 100 }, hifi_puddles{ 100 }, hifi_wet_speed{ 100 };
+    std::atomic<bool> hifi_taa{ true };      // ... temporal anti-aliasing: edges, blades, rain and sparkles settle instead of flickering
+    std::atomic<int> hifi_taa_blend{ 10 };   // how much of each new frame goes in (%): less is smoother, more follows motion sooner
+    std::atomic<int> hifi_taa_sharpen{ 30 }; // sharpening after it (%), against the softening it brings
     std::atomic<int> hifi_sun{ 200 };        // ... the sun in linear light (%)
     std::atomic<int> hifi_sky{ 60 };         // ... the sky's light (%)
     std::atomic<int> hifi_ambient{ 60 };     // ... how much of the level's painted colours stay as ambient (%)

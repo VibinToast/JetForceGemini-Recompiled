@@ -91,7 +91,7 @@ constexpr uint32_t RDRAM_MASK = 0x007FFFFF;
 constexpr float AIM_REACH = 4000.0f;
 
 // --- settings -----------------------------------------------------------------------------------------------------
-enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiGrass, HifiWater, HifiFire, HifiAir, HifiWeather, Debug };
+enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiGrass, HifiWater, HifiFire, HifiAir, HifiWeather, HifiAntiAliasing, Debug };
 struct Setting {
     const char* key;
     const char* label;
@@ -259,6 +259,14 @@ std::vector<Setting>& settings_table() {
         { "hifi_puddles", "Puddles (%)", &s.hifi_puddles, nullptr, 0, 300, Group::HifiWeather, false, "How much of the flat ground fills with water." },
         { "hifi_wet_speed", "Wets and dries (%)", &s.hifi_wet_speed, nullptr, 10, 1000, Group::HifiWeather, false,
           "How quickly. 100: wet through in about 20 s of heavy rain, dry about a minute after it stops." },
+        { "hifi_taa", "Temporal anti-aliasing", nullptr, &s.hifi_taa, 0, 1, Group::HifiAntiAliasing, false,
+          "Each frame is drawn a fraction of a pixel off the one before and blended with them, so edges, far grass, rain and "
+          "sparkles on water settle instead of flickering. Works with or without MSAA." },
+        { "hifi_taa_blend", "New frame's share (%)", &s.hifi_taa_blend, nullptr, 2, 100, Group::HifiAntiAliasing, false,
+          "How much of each new frame goes in. Less is smoother and steadier; more follows quick motion sooner (softer edges "
+          "while turning fast otherwise)." },
+        { "hifi_taa_sharpen", "Sharpening (%)", &s.hifi_taa_sharpen, nullptr, 0, 100, Group::HifiAntiAliasing, false,
+          "Brings back the fine detail the blending softens, more where the picture is soft and none on edges already sharp." },
         { "hifi_fire_flicker", "Flicker (%)", &s.hifi_fire_flicker, nullptr, 0, 200, Group::HifiFire, false,
           "How much the flames pulse with their light, which the game makes flicker." },
         { "hifi_game_sky", "Keep the game's sky", nullptr, &s.hifi_game_sky, 0, 1, Group::HifiSky, false,
@@ -1910,6 +1918,7 @@ void draw_lighting_tool(recomp_context* ctx) {
                     if (ImGui::BeginTabItem("Fire")) { draw_group(Group::HifiFire); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Air")) { draw_group(Group::HifiAir); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Weather")) { draw_group(Group::HifiWeather); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Anti-aliasing")) { draw_group(Group::HifiAntiAliasing); ImGui::EndTabItem(); }
                     ImGui::EndTabBar();
                 }
                 ImGui::EndTabItem();
