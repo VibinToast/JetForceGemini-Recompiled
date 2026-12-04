@@ -32,6 +32,7 @@ bloodSpurtUpdateAll
 wakeUpdateRipple
 wakeDrawRipple
 func_800127A4_133A4
+func_80060434_61034
 splashInit
 dropletAdd
 partUpdateTriggers

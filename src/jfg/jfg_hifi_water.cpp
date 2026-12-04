@@ -23,6 +23,14 @@
 // the level where its water is; the game can. So RT64 sends its eye, and each frame the game would have drawn its bands
 // this asks its floor search for the water surface over that eye and sends back the height.
 //
+// And what else hits the water. The game marks every such hit with a white ring lying on the surface: a particle (its type
+// 0x26, or the small one, 0x33) fired from the trigger list of whatever hit, at that thing's own position: a shot, a
+// grenade or a mine going in, a fragment, a pick-up dropping in, a bubble coming up. All of them are made in one function
+// (func_80060434_61034(obj, trigger, texture), the particle type at trigger + 0xA), which is wrapped: over High Fidelity's
+// water the ring isn't made, and the surface is disturbed there instead. A shot's hit also fires a splash sprite (its
+// trigger masks 0x140 and 0x180 are the pistol's and the machine gun's on water, and nothing else's): left out too, RT64's
+// spray stands in.
+//
 // Test switch: JFG_DEBUG_RIPPLES=1 logs every ring sent ("[ripple] wake / landing / out / surge / still"); 2 also logs each
 // tick a character in the water moves up or down fast.
 
@@ -123,6 +131,11 @@ void water_over_eye(recomp_context* ctx) {
     }
 }
 
+// Something other than a character hit the water there.
+void water_hit(const char* what, float x, float y, float z, float strength) {
+    send_ring(what, x, y, z, strength);
+}
+
 // After the game's own update of a character's ripple: what the character did to the water this tick, which stood for
 // that many of the game's frames (60 a second). Speeds are taken by those frames: the time between two ticks on the
 // clock wobbles, and made the same jump a hard landing in one run and a step in the next.
@@ -220,6 +233,29 @@ JFG_WRAP(wakeUpdateRipple) {
     const int frames = (int)(int32_t)ctx->r5;
     wakeUpdateRipple_orig(rdram, ctx);
     if (jfg::water_shows_rings()) jfg::water_rings_tick(obj, frames);
+}
+
+// func_80060434_61034(obj, trigger, texture): makes one particle of a trigger, returns it (0: none, which its caller takes).
+JFG_WRAP(func_80060434_61034) {
+    jfg::g_rdram = rdram;
+    const uint32_t obj = (uint32_t)ctx->r4, trigger = (uint32_t)ctx->r5;
+    if (jfg::valid_ptr(obj) && jfg::valid_ptr(trigger) && jfg::water_shows_rings()) {
+        const uint32_t kind = jfg::rd16(trigger + 0xA);
+        const uint32_t mask = jfg::Obj::Triggers::get(obj);
+        const bool shot = mask == 0x140 || mask == 0x180;
+        if (kind == 0x26 || kind == 0x33) {
+            // A shot's ring is small and sharp, with a spurt of drops; a bubble's or a crumb's barely there.
+            jfg::water_hit((kind == 0x33) ? "small hit" : (shot ? "shot" : "hit"), jfg::Obj::PosX::get(obj), jfg::Obj::PosY::get(obj), jfg::Obj::PosZ::get(obj),
+                           (kind == 0x33) ? 0.45f : (shot ? 1.35f : 1.7f));
+            ctx->r2 = 0;
+            return;
+        }
+        if (shot) {
+            ctx->r2 = 0;
+            return;
+        }
+    }
+    func_80060434_61034_orig(rdram, ctx);
 }
 
 // func_800127A4_133A4(): the game's view from under water, the bands of blue. High Fidelity draws its own.
