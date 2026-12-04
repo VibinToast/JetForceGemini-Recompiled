@@ -36,6 +36,10 @@ extern std::atomic<float> rt64_jfg_fog_density;
 extern std::atomic<uint32_t> rt64_jfg_fog_color;
 extern std::atomic<int> rt64_jfg_vignette;
 extern std::atomic<int> rt64_jfg_float_wanted; // High Fidelity, read once when the renderer starts
+extern std::atomic<int> rt64_jfg_hdr_wanted;   // HDR output, read once when the renderer starts
+extern std::atomic<int> rt64_jfg_hdr_active;   // ... and whether the display took it (scRGB)
+extern std::atomic<float> rt64_jfg_hdr_paper_white; // nits, every frame
+extern std::atomic<float> rt64_jfg_hdr_peak;        // nits, every frame
 extern std::atomic<uint32_t> rt64_jfg_hifi_water_scenes; // scenes drawn with High Fidelity's water so far (jfg_hifi_water.cpp)
 // Something disturbed High Fidelity's water at x, z, where its surface is at y. With speed 0 a ring spreads from there:
 // strength under 1 for a body standing in it, 1.2 to 4 for a landing by how fast it came down (bigger, longer-lived rings,

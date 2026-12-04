@@ -23,13 +23,14 @@ bool g_options_loaded = false;
 constexpr uint32_t FOG_COLORS[] = { 0xA0B4C8u, 0xD8DCE0u, 0xC89A78u, 0x2A3448u };
 constexpr int FOG_COLOR_COUNT = (int)(sizeof(FOG_COLORS) / sizeof(FOG_COLORS[0]));
 
-// The renderer starts before load_options runs, so "High Fidelity" alone is read from the file here.
+// The renderer starts before load_options runs, so "High Fidelity" and "HDR Output" alone are read from the file here.
 extern "C" void jfg_read_float_target_option() {
     FILE* f = std::fopen(OPTIONS_FILE, "r");
     if (f == nullptr) return;
     char line[256];
     while (std::fgets(line, sizeof(line), f) != nullptr) {
         if (std::strncmp(line, "high_fidelity=", 14) == 0) rt64_jfg_float_wanted.store(std::atoi(line + 14) != 0 ? 1 : 0, std::memory_order_relaxed);
+        if (std::strncmp(line, "hdr_output=", 11) == 0) rt64_jfg_hdr_wanted.store(std::atoi(line + 11) != 0 ? 1 : 0, std::memory_order_relaxed);
     }
     std::fclose(f);
 }
@@ -47,6 +48,9 @@ void push_render_options() {
     rt64_jfg_vignette_size.store(g.vignette_size / 100.0f, std::memory_order_relaxed);
     rt64_jfg_vignette.store(g.vignette ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_float_wanted.store(g.high_fidelity ? 1 : 0, std::memory_order_relaxed);
+    rt64_jfg_hdr_wanted.store(g.hdr_output ? 1 : 0, std::memory_order_relaxed);
+    rt64_jfg_hdr_paper_white.store(float(g.hdr_paper_white), std::memory_order_relaxed);
+    rt64_jfg_hdr_peak.store(float(std::max(g.hdr_peak, g.hdr_paper_white)), std::memory_order_relaxed);
     rt64_jfg_fog_start.store(float(g.fog_start), std::memory_order_relaxed);
     rt64_jfg_fog_end.store(float(std::max(g.fog_end, g.fog_start + 100)), std::memory_order_relaxed);
     rt64_jfg_fog_density.store(g.fog_density / 100.0f, std::memory_order_relaxed);
@@ -111,6 +115,9 @@ void apply_option(const char* key, int value) {
     else if (std::strcmp(key, "ray_tracing") == 0) g.ray_tracing = value != 0;
     else if (std::strcmp(key, "high_fidelity") == 0) g.high_fidelity = value != 0;
     else if (std::strcmp(key, "hifi_quality") == 0) g.hifi_quality = std::clamp(value, 0, 3);
+    else if (std::strcmp(key, "hdr_output") == 0) g.hdr_output = value != 0;
+    else if (std::strcmp(key, "hdr_paper_white") == 0) g.hdr_paper_white = std::clamp(value, 80, 500);
+    else if (std::strcmp(key, "hdr_peak") == 0) g.hdr_peak = std::clamp(value, 400, 4000);
     else if (std::strcmp(key, "widescreen") == 0) g.widescreen = value != 0;
     else if (std::strcmp(key, "hud_corners") == 0) g.hud_corners = value != 0;
     else if (std::strcmp(key, "fov") == 0) g.fov = std::clamp(value, 75, 140);
@@ -206,6 +213,7 @@ std::string options_text(const State& s) {
     std::snprintf(buf, sizeof(buf), "smooth_shadows=%d\nshadow_opacity=%d\nhud_corners=%d\nmodern_lighting=%d\nray_tracing=%d\nhigh_fidelity=%d\n", s.smooth_shadows ? 1 : 0, s.shadow_opacity, s.hud_corners ? 1 : 0, s.modern_lighting ? 1 : 0, s.ray_tracing ? 1 : 0, s.high_fidelity ? 1 : 0); out += buf;
     std::snprintf(buf, sizeof(buf), "fov=%d\nhit_flash=%d\nlanguage=%d\n", s.fov, s.hit_flash, s.language); out += buf;
     std::snprintf(buf, sizeof(buf), "hifi_quality=%d\n", s.hifi_quality); out += buf;
+    std::snprintf(buf, sizeof(buf), "hdr_output=%d\nhdr_paper_white=%d\nhdr_peak=%d\n", s.hdr_output ? 1 : 0, s.hdr_paper_white, s.hdr_peak); out += buf;
     std::snprintf(buf, sizeof(buf), "vignette=%d\nvignette_strength=%d\nvignette_size=%d\n", s.vignette ? 1 : 0, s.vignette_strength, s.vignette_size); out += buf;
     std::snprintf(buf, sizeof(buf), "level_fog_distance=%d\nno_level_fog=%d\n", s.level_fog_distance, s.no_level_fog ? 1 : 0); out += buf;
     std::snprintf(buf, sizeof(buf), "depth_fog=%d\nfog_start=%d\nfog_end=%d\nfog_density=%d\nfog_color=%d\n", s.depth_fog ? 1 : 0, s.fog_start, s.fog_end, s.fog_density, s.fog_color); out += buf;

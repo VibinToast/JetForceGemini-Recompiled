@@ -2,7 +2,7 @@
 static const char* const jfg_general_keys[] = { "main_volume", "start_skips_cutscenes", "fast_pause", "show_fps", "show_level", "show_pack", "save_notification", "fly_speed", "fly_freeze", "fly_hide_hud", "skip_launcher", "check_for_updates", "update_channel", "show_official_pack" };
 static const char* const jfg_gameplay_keys[] = { "auto_save", "auto_save_minutes", "keep_area_progress", "permanent_tribals", "damage_taken", "unlimited_continues", "refuel_speed", "floyd_fuel", "move_speed", "sprint", "sprint_speed", "sprint_aiming", "sprint_swimming", "sprint_swim_speed", "normalize_diagonal", "aim_even_speed" };
 static const char* const jfg_controls_keys[] = { "dual_stick", "dual_layout", "swap_triggers", "invert_aim_y", "invert_camera_y", "aim_from_character", "camera_speed_h", "camera_speed_v", "camera_distance", "camera_collision", "aim_shoulder", "aim_drag_margin", "aim_drag_return", "aim_offset_x", "aim_offset_y", "aim_offset_z", "aim_centered", "aim_jump", "aim_speed", "sniper_fixed_zoom", "sniper_zoom", "invert_aim_normal", "joystick_deadzone", "joystick_range", "rumble_strength", "background_input", "mouse_keyboard", "mouse_camera_speed", "mouse_aim_speed", "invert_mouse_y" };
-static const char* const jfg_graphics_keys[] = { "wm_option", "res_option", "ds_option", "msaa_option", "smooth_motion", "frame_rate", "smooth_shadows", "widescreen", "hud_corners", "fov", "texture_filter", "output_filter", "hit_flash", "shadow_opacity", "no_lod", "far_objects", "modern_lighting", "high_fidelity", "hifi_quality", "ray_tracing", "api_option", "ssao", "ssao_strength", "ssao_radius", "bloom", "bloom_intensity", "bloom_threshold", "bloom_radius", "vignette", "vignette_strength", "vignette_size", "level_fog_distance", "no_level_fog" };
+static const char* const jfg_graphics_keys[] = { "wm_option", "res_option", "ds_option", "msaa_option", "smooth_motion", "frame_rate", "smooth_shadows", "widescreen", "hud_corners", "fov", "texture_filter", "output_filter", "hit_flash", "shadow_opacity", "no_lod", "far_objects", "modern_lighting", "high_fidelity", "hifi_quality", "ray_tracing", "hdr_output", "hdr_paper_white", "hdr_peak", "api_option", "ssao", "ssao_strength", "ssao_radius", "bloom", "bloom_intensity", "bloom_threshold", "bloom_radius", "vignette", "vignette_strength", "vignette_size", "level_fog_distance", "no_level_fog" };
 static const char* const jfg_textures_keys[] = { "texture_dump", "dump_by_level" };
 struct JfgTabFirst { const char* tab; const char* first; };
 static const JfgTabFirst jfg_tab_first_ids[] = {
@@ -95,6 +95,9 @@ static const JfgOptionTitle jfg_option_titles[] = {
     { "high_fidelity", "High Fidelity", 'b', "", "" },
     { "hifi_quality", "High Fidelity Quality", 'c', "", "0:Low|1:Medium|2:High|3:Ultra" },
     { "ray_tracing", "Ray Tracing", 'b', "", "" },
+    { "hdr_output", "HDR Output", 'b', "", "" },
+    { "hdr_paper_white", "HDR Paper White", 'r', " nits", "" },
+    { "hdr_peak", "HDR Peak Brightness", 'r', " nits", "" },
     { "api_option", "Graphics API", 'c', "", "0:Auto|1:DirectX 12|2:Vulkan" },
     { "ssao", "Ambient Occlusion (SSAO)", 'b', "", "" },
     { "ssao_strength", "SSAO Strength", 'r', "%", "" },

@@ -49,6 +49,9 @@ struct State {
     bool smooth_shadows = true;    // "Smooth Shadows": character shadows follow the in-between frames (jfg_shadow_interp.cpp)
     bool modern_lighting = false;  // "Modern Lighting": lights per pixel, shadows and the lighting tool's settings (jfg_lighting.cpp)
     bool high_fidelity = false;    // "High Fidelity": linear light, tone mapping and the rest (from the next start)
+    bool hdr_output = false;       // "HDR Output": scRGB where Windows shows the display in HDR (from the next start)
+    int  hdr_paper_white = 200;    // "HDR Paper White": how bright white is, in nits
+    int  hdr_peak = 1000;          // "HDR Peak Brightness": the brightest highlights, in nits
     int  hifi_quality = 2;         // "High Fidelity Quality": 0 Low (no ray tracing), 1 Medium, 2 High (each level's settings as
                                    // they are), 3 Ultra; scales them in jfg_lighting.cpp (hifi_quality())
     bool ray_tracing = false;      // "Ray Tracing": every ray-traced lighting feature, with Modern Lighting (the lighting tool picks which)
