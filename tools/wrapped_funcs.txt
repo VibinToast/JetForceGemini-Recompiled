@@ -269,3 +269,6 @@ lightObject
 lightSingleLight
 lightTwoLights
 lightMultiLight
+
+# High Fidelity draws its own sun: the game's sun glare is left out (jfg_lighting.cpp)
+camlightDraw

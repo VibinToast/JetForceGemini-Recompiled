@@ -274,6 +274,15 @@ struct LightingSettings {
     std::atomic<int> hifi_sky_bright{ 100 }, hifi_horizon{ 7 }, hifi_cloud_base{ 7000 }, hifi_cloud_size{ 100 }; // ... the sky's look
     std::atomic<int> hifi_cloud_bright{ 100 }, hifi_cloud_density{ 100 }, hifi_sun_disc{ 100 }, hifi_cloud_soft{ 30 };
     std::atomic<int> hifi_sky_r{ 100 }, hifi_sky_g{ 100 }, hifi_sky_b{ 100 };
+    // ... the sky's look, after Godot's sky materials: the physical sky's air (Rayleigh) and haze (Mie), and a painted
+    // gradient over it (ProceduralSkyMaterial). Colours 0-255 as picked (sRGB).
+    std::atomic<int> hifi_rayleigh{ 100 }, hifi_rayleigh_r{ 255 }, hifi_rayleigh_g{ 255 }, hifi_rayleigh_b{ 255 };
+    std::atomic<int> hifi_haze{ 100 }, hifi_haze_lean{ 76 }, hifi_haze_r{ 255 }, hifi_haze_g{ 255 }, hifi_haze_b{ 255 };
+    std::atomic<int> hifi_painted{ 0 }, hifi_painted_bright{ 100 }, hifi_sky_curve{ 15 };
+    std::atomic<int> hifi_top_r{ 98 }, hifi_top_g{ 116 }, hifi_top_b{ 140 };
+    std::atomic<int> hifi_skyline_r{ 165 }, hifi_skyline_g{ 167 }, hifi_skyline_b{ 171 };
+    std::atomic<int> hifi_ground_r{ 51 }, hifi_ground_g{ 43 }, hifi_ground_b{ 34 };
+    std::atomic<int> hifi_glow{ 100 }, hifi_glow_size{ 30 }, hifi_glow_curve{ 15 }, hifi_glow_r{ 255 }, hifi_glow_g{ 220 }, hifi_glow_b{ 170 };
     std::atomic<bool> hifi_grass{ true };    // ... grass and flowers
     std::atomic<int> hifi_grass_density{ 100 }, hifi_grass_dry{ 3 }, hifi_grass_height{ 100 }, hifi_grass_reach{ 1300 }, hifi_grass_bright{ 100 }, hifi_flowers{ 2 }, hifi_grass_push_radius{ 42 }, hifi_grass_push_strength{ 100 };
     std::atomic<bool> hifi_water{ true };    // ... water: ripples, refraction, colour by depth, foam, caustics and glints

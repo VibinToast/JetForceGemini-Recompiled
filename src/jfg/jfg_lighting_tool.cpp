@@ -278,6 +278,44 @@ std::vector<Setting>& settings_table() {
         { "hifi_wind_dir", "Wind direction (degrees)", &s.hifi_wind_dir, nullptr, 0, 359, Group::HifiSky, false, "" },
         { "hifi_cloud_shadows", "Cloud shadows (%)", &s.hifi_cloud_shadows, nullptr, 0, 100, Group::HifiSky, false,
           "How much of the sun a cloud overhead takes away." },
+        // The sky's look, after Godot's two sky materials. A colour is three rows (_r, _g, _b; 0-255), drawn as one picker.
+        { "hifi_rayleigh", "Air scattering (%)", &s.hifi_rayleigh, nullptr, 0, 400, Group::HifiSky, false,
+          "How much the air scatters light (Godot's Rayleigh): the blue of the sky by day, its reds at sunset. Lower: a darker, deeper sky; higher: a paler one." },
+        { "hifi_rayleigh_r", "Air colour", &s.hifi_rayleigh_r, nullptr, 0, 255, Group::HifiSky, false,
+          "The colour the air scatters, over the real one (white). Orange or red leaves less blue: a hazy orange sky." },
+        { "hifi_rayleigh_g", "Air colour G", &s.hifi_rayleigh_g, nullptr, 0, 255, Group::HifiSky, false, "" },
+        { "hifi_rayleigh_b", "Air colour B", &s.hifi_rayleigh_b, nullptr, 0, 255, Group::HifiSky, false, "" },
+        { "hifi_haze", "Haze (%)", &s.hifi_haze, nullptr, 0, 1000, Group::HifiSky, false,
+          "Dust and moisture in the air (Godot's Mie): a pale, bright sky round the sun and at the horizon. Higher: a hazier, whiter sky." },
+        { "hifi_haze_lean", "Haze glow round the sun (%)", &s.hifi_haze_lean, nullptr, 0, 99, Group::HifiSky, false,
+          "How much the haze's light gathers round the sun (Godot's eccentricity). Higher: a tighter, brighter glow." },
+        { "hifi_haze_r", "Haze colour", &s.hifi_haze_r, nullptr, 0, 255, Group::HifiSky, false,
+          "The colour the haze scatters, over the real one (white). Orange makes a golden glow round the sun." },
+        { "hifi_haze_g", "Haze colour G", &s.hifi_haze_g, nullptr, 0, 255, Group::HifiSky, false, "" },
+        { "hifi_haze_b", "Haze colour B", &s.hifi_haze_b, nullptr, 0, 255, Group::HifiSky, false, "" },
+        { "hifi_painted", "Painted sky (%)", &s.hifi_painted, nullptr, 0, 100, Group::HifiSky, false,
+          "A sky painted with the colours below (Godot's procedural sky) over the real one: 0 the real sky only, 100 the painted one only. "
+          "For a sky of a colour no real air gives, like a level's orange or green sky. The clouds, the sky light and the water's reflection follow it." },
+        { "hifi_painted_bright", "Painted brightness (%)", &s.hifi_painted_bright, nullptr, 0, 500, Group::HifiSky, false, "" },
+        { "hifi_top_r", "Top colour", &s.hifi_top_r, nullptr, 0, 255, Group::HifiSky, false, "The painted sky overhead." },
+        { "hifi_top_g", "Top colour G", &s.hifi_top_g, nullptr, 0, 255, Group::HifiSky, false, "" },
+        { "hifi_top_b", "Top colour B", &s.hifi_top_b, nullptr, 0, 255, Group::HifiSky, false, "" },
+        { "hifi_skyline_r", "Horizon colour", &s.hifi_skyline_r, nullptr, 0, 255, Group::HifiSky, false, "The painted sky at the horizon." },
+        { "hifi_skyline_g", "Horizon colour G", &s.hifi_skyline_g, nullptr, 0, 255, Group::HifiSky, false, "" },
+        { "hifi_skyline_b", "Horizon colour B", &s.hifi_skyline_b, nullptr, 0, 255, Group::HifiSky, false, "" },
+        { "hifi_ground_r", "Below the horizon", &s.hifi_ground_r, nullptr, 0, 255, Group::HifiSky, false,
+          "The painted sky under the horizon, where the level doesn't cover it." },
+        { "hifi_ground_g", "Below the horizon G", &s.hifi_ground_g, nullptr, 0, 255, Group::HifiSky, false, "" },
+        { "hifi_ground_b", "Below the horizon B", &s.hifi_ground_b, nullptr, 0, 255, Group::HifiSky, false, "" },
+        { "hifi_sky_curve", "Gradient curve (%)", &s.hifi_sky_curve, nullptr, 1, 100, Group::HifiSky, false,
+          "How the horizon's colour turns into the top's (Godot's sky curve). Lower: the horizon's colour stays in a thin band; higher: it reaches far up." },
+        { "hifi_glow_r", "Sun glow colour", &s.hifi_glow_r, nullptr, 0, 255, Group::HifiSky, false, "The painted sky's glow round the sun." },
+        { "hifi_glow_g", "Sun glow colour G", &s.hifi_glow_g, nullptr, 0, 255, Group::HifiSky, false, "" },
+        { "hifi_glow_b", "Sun glow colour B", &s.hifi_glow_b, nullptr, 0, 255, Group::HifiSky, false, "" },
+        { "hifi_glow", "Sun glow (%)", &s.hifi_glow, nullptr, 0, 500, Group::HifiSky, false, "" },
+        { "hifi_glow_size", "Sun glow reach (degrees)", &s.hifi_glow_size, nullptr, 1, 180, Group::HifiSky, false, "How far from the sun its glow reaches (Godot's sun angle max)." },
+        { "hifi_glow_curve", "Sun glow curve (%)", &s.hifi_glow_curve, nullptr, 1, 100, Group::HifiSky, false,
+          "How the glow fades (Godot's sun curve). Lower: bright near the sun and gone soon after; higher: an even glow all the way out." },
         { "hifi_sun", "Sun (%)", &s.hifi_sun, nullptr, 0, 1000, Group::HifiSun, false,
           "The directional light as real light, with its colour from the Directional tab." },
         { "hifi_sky", "Sky light (%)", &s.hifi_sky, nullptr, 0, 400, Group::HifiSun, false,
@@ -744,9 +782,30 @@ void draw_setting(const Setting& t) {
     help(t.help);
 }
 
+bool colour_edit(const char* label, int* r, int* g, int* b);
+
+// A colour of the Sky tab: three rows <name>_r, _g, _b of 0-255, the first's label for the picker.
+bool sky_colour_row(const Setting& t, const char* suffix) {
+    const size_t n = std::strlen(t.key);
+    return (t.group == Group::HifiSky) && (t.hi == 255) && (n > 2) && (std::strcmp(t.key + n - 2, suffix) == 0);
+}
+
 void draw_group(Group group) {
-    for (const Setting& t : settings_table()) {
+    const std::vector<Setting>& table = settings_table();
+    for (size_t row = 0; row < table.size(); row++) {
+        const Setting& t = table[row];
         if (t.group != group) continue;
+        if (sky_colour_row(t, "_g") || sky_colour_row(t, "_b")) continue;
+        if (sky_colour_row(t, "_r") && (row + 2 < table.size())) {
+            int c[3] = { t.i->load(), table[row + 1].i->load(), table[row + 2].i->load() };
+            if (colour_edit(t.label, &c[0], &c[1], &c[2])) {
+                put(t, c[0]);
+                put(table[row + 1], c[1]);
+                put(table[row + 2], c[2]);
+            }
+            help(t.help);
+            continue;
+        }
         if (group == Group::Sun && (std::strcmp(t.key, "sun_g") == 0 || std::strcmp(t.key, "sun_b") == 0)) continue;
         if (group == Group::Sun && std::strcmp(t.key, "sun_r") == 0) {
             LightingSettings& s = lighting_settings();

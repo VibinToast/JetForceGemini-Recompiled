@@ -66,6 +66,7 @@ extern std::atomic<float> rt64_jfg_hifi_rain[10];
 extern std::atomic<float> rt64_jfg_hifi_taa[3];
 void rt64_jfg_grass_set_textures(const std::vector<uint64_t>& hashes, const std::vector<uint64_t>& always_thick); // lib/rt64
 extern std::atomic<float> rt64_jfg_hifi_sky_params[11];
+extern std::atomic<float> rt64_jfg_hifi_sky_look[28]; // the sky's look (rt64_jfg_light.h skyAir to skyGlow)
 extern std::atomic<float> rt64_jfg_hifi_clouds, rt64_jfg_hifi_cloud_thickness, rt64_jfg_hifi_wind, rt64_jfg_hifi_wind_dir, rt64_jfg_hifi_cloud_shadows;
 extern std::atomic<float> rt64_jfg_hifi_detail, rt64_jfg_hifi_parallax, rt64_jfg_hifi_occlusion, rt64_jfg_hifi_shine;
 extern std::atomic<float> rt64_jfg_shadows;    // ...
@@ -548,6 +549,20 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
         for (int i = 0; i < 11; i++) rt64_jfg_hifi_sky_params[i].store(sky_params[i], std::memory_order_relaxed);
     }
     {
+        // The sky's look (Sky tab): colours as picked, made linear.
+        auto lin = [](const std::atomic<int>& c) { return std::pow(std::clamp(c.load(), 0, 255) / 255.0f, 2.2f); };
+        const float glow = s.hifi_glow.load() / 100.0f;
+        const float look[28] = {
+            s.hifi_rayleigh.load() / 100.0f, s.hifi_haze.load() / 100.0f, std::clamp(s.hifi_haze_lean.load(), 0, 99) / 100.0f, std::clamp(s.hifi_painted.load(), 0, 100) / 100.0f,
+            lin(s.hifi_rayleigh_r), lin(s.hifi_rayleigh_g), lin(s.hifi_rayleigh_b), s.hifi_painted_bright.load() / 100.0f,
+            lin(s.hifi_haze_r), lin(s.hifi_haze_g), lin(s.hifi_haze_b), std::max(s.hifi_sky_curve.load(), 1) / 100.0f,
+            lin(s.hifi_top_r), lin(s.hifi_top_g), lin(s.hifi_top_b), std::clamp(s.hifi_glow_size.load(), 1, 180) * 0.017453293f,
+            lin(s.hifi_skyline_r), lin(s.hifi_skyline_g), lin(s.hifi_skyline_b), std::max(s.hifi_glow_curve.load(), 1) / 100.0f,
+            lin(s.hifi_ground_r), lin(s.hifi_ground_g), lin(s.hifi_ground_b), 0.0f,
+            lin(s.hifi_glow_r) * glow, lin(s.hifi_glow_g) * glow, lin(s.hifi_glow_b) * glow, 0.0f };
+        for (int i = 0; i < 28; i++) rt64_jfg_hifi_sky_look[i].store(look[i], std::memory_order_relaxed);
+    }
+    {
         hifi_grass_mode(0); // reads the list the first time
         // The quality preset (Low, Medium, High = as set, Ultra) scales how dense the grass is and how far it reaches.
         static const float grass_density_scale[4] = { 0.4f, 0.7f, 1.0f, 1.3f };
@@ -961,4 +976,41 @@ JFG_WRAP(lightTwoLights) {
 JFG_WRAP(lightMultiLight) {
     if (jfg::jfg_object_light()) return;
     lightMultiLight_orig(rdram, ctx);
+}
+
+// camlightDraw(gfx, mtx, vertices): the game's glows round lights, and its sun: a glare sprite, lens-flare streaks and a
+// wash of colour over the screen. High Fidelity draws its own sun (the sky's disc, bloom, the light itself), so the game's
+// sun glare is left out: its camlights (flag 0x20: a direction, not a place; the level's lensflare object) count as hidden
+// for the draw (visibility, byte 7, is 0) and get their visibility back after it. Lamps' and objects' glows stay.
+JFG_WRAP(camlightDraw) {
+    jfg::g_rdram = rdram;
+    constexpr uint32_t CamLights = 0x800F5B60, Size = 0x50, Count = 50; // sCamLights (camlight.c)
+    uint8_t seen[Count];
+    bool hid = false;
+    if (jfg::hifi_active()) {
+        for (uint32_t i = 0; i < Count; i++) {
+            const uint32_t light = CamLights + i * Size;
+            seen[i] = jfg::rd8(light + 7);
+            if ((jfg::rd8(light + 6) & 0x20) != 0) {
+                // Where the game puts its sun (pitch, yaw: 0x10000 a turn), once a level, to set High Fidelity's by.
+                static uint32_t logged = 0xFFFFFFFFu;
+                const uint32_t angles = ((uint32_t)jfg::rd16(light) << 16) | jfg::rd16(light + 2);
+                if (angles != logged) {
+                    logged = angles;
+                    std::fprintf(stderr, "[hifi] the game's sun glare left out: angles %.1f, %.1f degrees\n",
+                        (int16_t)jfg::rd16(light) * 360.0f / 65536.0f, (int16_t)jfg::rd16(light + 2) * 360.0f / 65536.0f);
+                }
+
+                jfg::wr8(light + 7, 0);
+                hid = true;
+            }
+        }
+    }
+
+    camlightDraw_orig(rdram, ctx);
+    if (hid) {
+        for (uint32_t i = 0; i < Count; i++) {
+            jfg::wr8(CamLights + i * Size + 7, seen[i]);
+        }
+    }
 }
