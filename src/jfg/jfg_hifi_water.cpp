@@ -31,8 +31,11 @@
 // trigger masks 0x140 and 0x180 are the pistol's and the machine gun's on water, and nothing else's): left out too, RT64's
 // spray stands in.
 //
-// Test switch: JFG_DEBUG_RIPPLES=1 logs every ring sent ("[ripple] wake / landing / out / surge / still"); 2 also logs each
-// tick a character in the water moves up or down fast.
+// Test switches: JFG_DEBUG_RIPPLES=1 logs every ring sent ("[ripple] wake / landing / out / surge / still"); 2 also logs
+// each tick a character in the water moves up or down fast. JFG_DEBUG_EXPLODE="secs,type,x,y,z[;...]" sets off one of
+// the game's explosions (explosionStart's types: 0 a grenade's, 2 a missile's on the ground; -1 makes the splash object a
+// missile leaves on water instead) at that place that many seconds after the first level frame, to see what a blast or
+// a missile does over or in the water without having to fire (a scripted pad doesn't).
 
 #include <algorithm>
 #include <array>
@@ -41,6 +44,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "jfg_fields.h"
 #include "jfg_game.h"
@@ -49,6 +53,8 @@
 #include "jfg_rt64.h"
 
 extern "C" void trackPolyHeight(uint8_t* rdram, recomp_context* ctx);
+extern "C" void explosionStart(uint8_t* rdram, recomp_context* ctx);
+extern "C" void objSetupObject(uint8_t* rdram, recomp_context* ctx);
 
 namespace jfg {
 
@@ -122,6 +128,22 @@ void water_over_eye(recomp_context* ctx) {
     const uint32_t flags = call_game(trackPolyHeight, ctx, { 0u, 0u, out_y, 0x2000u });
     const float water_y = rdf(out_y);
     *ctx = saved;
+    static const bool log = std::getenv("JFG_DEBUG_RIPPLES") != nullptr;
+    static float logged_y = -1e9f;
+    static uint32_t logged_flags = 0xFFFFFFFFu;
+    if (log && (std::fabs(water_y - logged_y) > 0.5f || flags != logged_flags)) {
+        std::fprintf(stderr, "[ripple] water over the eye (%.1f %.1f %.1f): flags %08X height %.1f\n", ex, rt64_jfg_hifi_eye[1].load(std::memory_order_relaxed), ez, flags, water_y);
+        logged_y = water_y;
+        logged_flags = flags;
+    }
+    static bool logged_under = false;
+    const float ey = rt64_jfg_hifi_eye[1].load(std::memory_order_relaxed);
+    const bool under = (flags & 0x2000u) != 0 && ey < water_y;
+    if (log && under != logged_under) {
+        const uint32_t cam = ADDR_cameraActorArray + Camera::Size * (rd32(ADDR_cameraNo) & 3u);
+        std::fprintf(stderr, "[ripple] the eye is %s the water: eye y %.1f, the game's camera y %.1f, water %.1f\n", under ? "under" : "over", ey, Camera::PosY::get(cam), water_y);
+        logged_under = under;
+    }
     if ((flags & 0x2000u) != 0) {
         rt64_jfg_hifi_under_y.store(water_y, std::memory_order_relaxed);
         rt64_jfg_hifi_under_at.store(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
@@ -134,6 +156,64 @@ void water_over_eye(recomp_context* ctx) {
 // Something other than a character hit the water there.
 void water_hit(const char* what, float x, float y, float z, float strength) {
     send_ring(what, x, y, z, strength);
+}
+
+// A splash object was made there (and put out, see splashInit): the game's mark of something big going into the water. A
+// hero's own, where it comes down, is told by the hero being right there: its landing has its ring already. Anything
+// else (a missile's hit, a cluster bomb's) gets one by the splash's size: without it such a hit left no mark at all.
+void water_splash(float x, float y, float z, float size) {
+    const double now = seconds_now();
+    for (const Wader& w : g_waders) {
+        if (w.obj != 0 && now - w.last_seen < 0.5 && std::fabs(w.x - x) < 30.0f && std::fabs(w.z - z) < 30.0f) return;
+    }
+    send_ring("splash", x, y, z, std::clamp(1.2f + size * 0.1f, 1.4f, 3.6f));
+}
+
+// JFG_DEBUG_EXPLODE (see the top of the file). Game thread, once a frame.
+void debug_explode(recomp_context* ctx) {
+    static const char* const spec = std::getenv("JFG_DEBUG_EXPLODE");
+    if (spec == nullptr) return;
+    struct Blast { float t; int type; float x, y, z; bool done; };
+    static std::vector<Blast> blasts;
+    static bool parsed = false;
+    static const double start = seconds_now();
+    if (!parsed) {
+        parsed = true;
+        for (const char* p = spec; *p; ) {
+            Blast b{};
+            if (std::sscanf(p, "%f,%d,%f,%f,%f", &b.t, &b.type, &b.x, &b.y, &b.z) == 5) blasts.push_back(b);
+            const char* q = std::strchr(p, ';');
+            if (q == nullptr) break;
+            p = q + 1;
+        }
+    }
+    if (rd32(ADDR_mainGameMode) != 0) return;
+    const double now = seconds_now() - start;
+    for (Blast& b : blasts) {
+        if (b.done || now < b.t) continue;
+        b.done = true;
+        const recomp_context saved = *ctx;
+        const auto s16 = [](float v) { return (uint32_t)(int32_t)(int16_t)std::lround(v); };
+        if (b.type < 0) {
+            // What a missile leaves where it hits water: no blast, a splash object of size 20 (its entry, in the gap
+            // call_game leaves below $sp).
+            const uint32_t entry = ((uint32_t)ctx->r29 - 0x40u) & ~0x7u;
+            wr16(entry, 0xC0);
+            wr8(entry + 2, 0x10);
+            wr8(entry + 3, 0);
+            wr16(entry + 4, (uint16_t)s16(b.x));
+            wr16(entry + 6, (uint16_t)s16(b.y));
+            wr16(entry + 8, (uint16_t)s16(b.z));
+            wr16(entry + 0xA, 0x100);
+            wrf(entry + 0xC, 20.0f);
+            call_game(objSetupObject, ctx, { entry, 1u });
+        }
+        else {
+            call_game(explosionStart, ctx, { (uint32_t)b.type, s16(b.x), s16(b.y), s16(b.z), 8u, 0u });
+        }
+        *ctx = saved;
+        std::fprintf(stderr, "[jfg] debug explosion type %d at %.0f %.0f %.0f\n", b.type, b.x, b.y, b.z);
+    }
 }
 
 // After the game's own update of a character's ripple: what the character did to the water this tick, which stood for
@@ -261,6 +341,7 @@ JFG_WRAP(func_80060434_61034) {
 // func_800127A4_133A4(): the game's view from under water, the bands of blue. High Fidelity draws its own.
 JFG_WRAP(func_800127A4_133A4) {
     jfg::g_rdram = rdram;
+    jfg::debug_explode(ctx);
     if (jfg::water_is_hifi()) {
         jfg::water_over_eye(ctx);
         return;
@@ -278,12 +359,15 @@ JFG_WRAP(wakeDrawRipple) {
 // its first tick, before its own particles; invisible until then.
 JFG_WRAP(splashInit) {
     jfg::g_rdram = rdram;
-    const uint32_t obj = (uint32_t)ctx->r4;
+    const uint32_t obj = (uint32_t)ctx->r4, entry = (uint32_t)ctx->r5;
     splashInit_orig(rdram, ctx);
     if (jfg::valid_ptr(obj) && jfg::water_shows_rings()) {
         jfg::Splash::Bursts::set(obj, 0);
         jfg::Splash::Life::set(obj, 0);
         jfg::Obj::Opacity::set(obj, 0);
+        // Its size is in its entry (20 for a missile's): the water answers by it.
+        const float size = jfg::valid_ptr(entry) ? jfg::rdf(entry + 0xC) : 10.0f;
+        jfg::water_splash(jfg::Obj::PosX::get(obj), jfg::Obj::PosY::get(obj), jfg::Obj::PosZ::get(obj), (size > 0.5f && size < 100.0f) ? size : 10.0f);
     }
 }
 
