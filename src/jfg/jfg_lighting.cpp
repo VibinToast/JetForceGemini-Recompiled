@@ -64,6 +64,7 @@ extern std::atomic<float> rt64_jfg_hifi_fire[8];
 extern std::atomic<float> rt64_jfg_hifi_air[7];
 extern std::atomic<float> rt64_jfg_hifi_rain[10];
 extern std::atomic<float> rt64_jfg_hifi_taa[3];
+extern std::atomic<float> rt64_jfg_hifi_lens[5];
 void rt64_jfg_grass_set_textures(const std::vector<uint64_t>& hashes, const std::vector<uint64_t>& always_thick); // lib/rt64
 extern std::atomic<float> rt64_jfg_hifi_sky_params[11];
 extern std::atomic<float> rt64_jfg_hifi_sky_look[28]; // the sky's look (rt64_jfg_light.h skyAir to skyGlow)
@@ -650,6 +651,14 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
         rt64_jfg_hifi_taa[0].store((s.hifi_taa.load() && (hifi_taa_env == nullptr || std::atoi(hifi_taa_env) != 0)) ? 1.0f : 0.0f, std::memory_order_relaxed);
         rt64_jfg_hifi_taa[1].store(std::clamp(s.hifi_taa_blend.load(), 2, 100) / 100.0f, std::memory_order_relaxed);
         rt64_jfg_hifi_taa[2].store(std::clamp(s.hifi_taa_sharpen.load(), 0, 100) / 100.0f, std::memory_order_relaxed);
+    }
+    {
+        // High Fidelity's sun shafts and lens flare. JFG_HIFI_LENS=0: neither, for comparing.
+        static const char* const hifi_lens_env = std::getenv("JFG_HIFI_LENS");
+        const float on = (hifi_lens_env == nullptr || std::atoi(hifi_lens_env) != 0) ? 1.0f : 0.0f;
+        const float lens[5] = { on * std::max(s.hifi_shafts.load(), 0) / 100.0f, std::clamp(s.hifi_shaft_length.load(), 5, 100) / 100.0f,
+            on * std::max(s.hifi_flare.load(), 0) / 100.0f, std::max(s.hifi_flare_ghosts.load(), 0) / 100.0f, std::max(s.hifi_flare_streak.load(), 0) / 100.0f };
+        for (int i = 0; i < 5; i++) rt64_jfg_hifi_lens[i].store(lens[i], std::memory_order_relaxed);
     }
     {
         const float air_params[7] = { s.hifi_air.load() ? 1.0f : 0.0f, s.hifi_air_amount.load() / 100.0f, (float)s.hifi_air_height.load(),

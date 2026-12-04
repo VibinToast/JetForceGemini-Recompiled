@@ -299,6 +299,10 @@ struct LightingSettings {
     std::atomic<bool> hifi_taa{ true };      // ... temporal anti-aliasing: edges, blades, rain and sparkles settle instead of flickering
     std::atomic<int> hifi_taa_blend{ 10 };   // how much of each new frame goes in (%): less is smoother, more follows motion sooner
     std::atomic<int> hifi_taa_sharpen{ 30 }; // sharpening after it (%), against the softening it brings
+    std::atomic<int> hifi_shafts{ 40 };      // ... sun shafts past what stands in front of the sun (%)
+    std::atomic<int> hifi_shaft_length{ 70 }; // how far across the picture they reach (% of the way to the sun)
+    std::atomic<int> hifi_flare{ 40 };       // ... lens flare from the sun (%)
+    std::atomic<int> hifi_flare_ghosts{ 100 }, hifi_flare_streak{ 60 }; // its coloured ghosts and its streak (%)
     std::atomic<int> hifi_sun{ 200 };        // ... the sun in linear light (%)
     std::atomic<int> hifi_sky{ 60 };         // ... the sky's light (%)
     std::atomic<int> hifi_ambient{ 60 };     // ... how much of the level's painted colours stay as ambient (%)
