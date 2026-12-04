@@ -2,9 +2,9 @@
 // original all-in-one Dear ImGui window (jfg_ui_window.cpp).
 //
 // The bar has drop-down menus (Cheats, Tools, Profile, Textures, Game) and the status of the session on the right;
-// Tools opens the Level Warp, Items and Weapons windows. While the bar has the mouse and keyboard the game gets no
-// input; Alt on its own, or a click outside the bar and its windows, hands them to the game (the bar stays up), Alt
-// again takes them back. F10 shows and hides it.
+// Tools opens the Level Warp, Items, Weapons and Move Hero windows. While the bar has the mouse and keyboard the
+// game gets no input; Alt on its own, or a click outside the bar and its windows, hands them to the game (the bar
+// stays up), Alt again takes them back. F10 shows and hides it.
 //
 // With a controller: the Select menu's tools button opens it on the Cheats menu. The D-pad / left stick go along the bar
 // (each menu opens as its button gets the focus) and down through a menu, LB / RB go to the menu before / after, B
@@ -18,6 +18,7 @@
 // F9's tabs where they come from (item_fields, weapon_fields).
 #include <algorithm>
 #include <atomic>
+#include <cfloat>
 #include <chrono>
 #include <climits>
 #include <cstdio>
@@ -64,7 +65,7 @@ void run_on_game(std::function<void(recomp_context*)> f) {
     g_cmds.push_back(std::move(f));
 }
 
-enum Group { GROUP_BAR = 0, GROUP_ITEMS = 1, GROUP_WEAPONS = 2 };
+enum Group { GROUP_BAR = 0, GROUP_ITEMS = 1, GROUP_WEAPONS = 2, GROUP_MOVE = 3 };
 
 // A field on screen. The list is built once on the UI thread (before g_ready) and not changed after.
 struct Bound {
@@ -131,7 +132,14 @@ struct Tools {
     std::vector<Window*> window_order; // open windows, the last opened last (B closes it first)
     ui::Element* profile_menu = nullptr;
     ui::Element* textures_menu = nullptr;
-    Window warp, items, weapons;
+    Window warp, items, weapons, move;
+    // Move Hero
+    ui::TextInput* move_inputs[4] = {}; // X, Y, Z, yaw in degrees
+    ui::Label* move_message = nullptr;  // what the last button did
+    bool move_edited = false;           // a field was typed in, pasted or set by a button: the fields no longer follow the hero
+    bool move_filling = false;          // the fields are being filled from here, not typed in
+    int move_level = -1;                // the level a pasted spot is in, -1: wherever the hero is
+    HeroSpot move_here;                 // where the hero stands, as the game thread last read it
     // Level warp
     ui::Element* level_list = nullptr;
     std::vector<std::pair<int, ui::Button*>> level_buttons; // level number, its row in the list
@@ -516,6 +524,7 @@ void open_window(Window& w, bool open) {
     uint32_t groups = 1u << GROUP_BAR;
     if (t.items.open) groups |= 1u << GROUP_ITEMS;
     if (t.weapons.open) groups |= 1u << GROUP_WEAPONS;
+    if (t.move.open) groups |= 1u << GROUP_MOVE;
     g_groups = groups;
 }
 
@@ -771,6 +780,176 @@ void build_warp_window() {
     update_warp_choice();
 }
 
+// --- Move Hero -------------------------------------------------------------------------------------------------------
+// The window's fields are the UI thread's and the hero is the game thread's: what the game thread has for the window
+// is left here, and refresh_move puts it on screen.
+struct MoveNews {
+    HeroSpot here; bool here_new = false;              // where the hero stands, as the status line last read it
+    std::string message; bool message_new = false;     // what a button's work on the game thread had to say
+    std::string clipboard; bool clipboard_new = false; // Copy: the spot's line
+    float stand_y = 0; bool stand_new = false;         // Y to Floor: the height to stand at
+    bool follow = false;                               // Go moved the hero: the fields show where it is again
+};
+std::mutex g_move_mutex;
+MoveNews g_move_news;
+const char* const MOVE_FIELDS[4] = { "X", "Y", "Z", "Yaw" };
+
+void move_say(const std::string& s) {
+    t.move_message->set_text(s.empty() ? std::string(" ") : s); // never empty: the line keeps its height
+}
+
+std::string number_text(float v, int decimals) {
+    char buf[48];
+    std::snprintf(buf, sizeof(buf), "%.*f", decimals, v);
+    return buf;
+}
+
+void move_fill(int i, const std::string& s) {
+    if (t.move_inputs[i]->get_text() == s) return;
+    t.move_filling = true; // RmlUi reports a value it had to tidy as a change: that is not typing
+    t.move_inputs[i]->set_text(s);
+    t.move_filling = false;
+}
+
+void move_fill_spot(const HeroSpot& s) {
+    move_fill(0, number_text(s.x, 1));
+    move_fill(1, number_text(s.y, 1));
+    move_fill(2, number_text(s.z, 1));
+    move_fill(3, number_text(yaw_degrees(s.yaw), 2)); // two decimals: within a unit of the game's angle
+}
+
+// The number typed in a field: all of it must be one (spaces round it are fine).
+bool typed_number(int i, float& out) {
+    const std::string& s = t.move_inputs[i]->get_text();
+    char* end = nullptr;
+    const float v = std::strtof(s.c_str(), &end);
+    if (end == s.c_str() || !std::isfinite(v)) return false;
+    while (*end == ' ') end++;
+    if (*end != 0) return false;
+    out = v;
+    return true;
+}
+
+ui::TextInput* move_input(ui::Element* parent) {
+    ui::TextInput* in = t.context.create_element<ui::TextInput>(parent);
+    in->set_flex_grow(1.0f);
+    in->set_font_size(FONT);
+    in->set_color(TEXT);
+    in->add_text_changed_callback([](const std::string&) { if (!t.move_filling) t.move_edited = true; });
+    return in;
+}
+
+void build_move_window() {
+    ui::Element* body = t.move.body;
+    // Where the hero is now, read on the game thread like the bar's status; the fields take it from there too.
+    add_field(body, ToolField{ ToolField::Note, "", 0, 1, 1, 1, nullptr, nullptr, [](recomp_context* ctx) {
+        const HeroSpot s = hero_spot(ctx);
+        {
+            std::lock_guard lock(g_move_mutex);
+            g_move_news.here = s;
+            g_move_news.here_new = true;
+        }
+        if (!s.valid) return "Now: level " + std::to_string(s.level) + ", no hero in play";
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "Now: level %d   x %.1f   y %.1f   z %.1f   yaw %.2f deg (game %d)", s.level, s.x, s.y, s.z,
+                      yaw_degrees(s.yaw), s.yaw);
+        return std::string(buf);
+    } }, GROUP_MOVE);
+    g_bound.back().label->set_color(TEXT);
+    ui::Element* pos = row(body);
+    for (int i = 0; i < 3; i++) {
+        text(pos, MOVE_FIELDS[i]);
+        t.move_inputs[i] = move_input(pos);
+    }
+    ui::Element* turn = row(body);
+    text(turn, "Yaw (degrees)");
+    t.move_inputs[3] = move_input(turn);
+    t.move_inputs[3]->set_max_width(140.0f);
+
+    ui::Element* act = row(body);
+    button(act, "Go", []() {
+        float v[4];
+        for (int i = 0; i < 4; i++) {
+            if (!typed_number(i, v[i])) { move_say(std::string(MOVE_FIELDS[i]) + " is not a number."); return; }
+        }
+        const float x = v[0], y = v[1], z = v[2], yaw = v[3];
+        const int level = t.move_level;
+        run_on_game([x, y, z, yaw, level](recomp_context* ctx) {
+            const MoveResult r = move_hero(ctx, level, x, y, z, yaw);
+            std::lock_guard lock(g_move_mutex);
+            g_move_news.message = r.message;
+            g_move_news.message_new = true;
+            if (r.moved) g_move_news.follow = true;
+        });
+    });
+    button(act, "Follow Hero", []() {
+        t.move_edited = false;
+        t.move_level = -1;
+        if (t.move_here.valid) move_fill_spot(t.move_here);
+        move_say("The fields show where the hero is until you type in one.");
+    });
+    button(act, "Y to Floor", []() {
+        float x = 0, y = 0, z = 0;
+        if (!typed_number(0, x) || !typed_number(2, z)) { move_say("X and Z must be numbers first."); return; }
+        if (!typed_number(1, y)) y = FLT_MAX; // no height given: the highest floor there
+        run_on_game([x, y, z](recomp_context*) {
+            float floor_y = 0, stand_y = 0;
+            const bool found = standing_floor(x, z, y, floor_y, stand_y);
+            std::lock_guard lock(g_move_mutex);
+            if (found) { g_move_news.stand_y = stand_y; g_move_news.stand_new = true; }
+            g_move_news.message = found ? "The level's floor there is at y " + number_text(floor_y, 1) + "; Y is just above it. Go moves the hero onto it."
+                                        : std::string("The level has no floor at that X, Z.");
+            g_move_news.message_new = true;
+        });
+    });
+
+    ui::Element* clip = row(body);
+    button(clip, "Copy", []() {
+        run_on_game([](recomp_context* ctx) {
+            const HeroSpot s = hero_spot(ctx);
+            std::lock_guard lock(g_move_mutex);
+            if (s.valid) { g_move_news.clipboard = hero_spot_text(s); g_move_news.clipboard_new = true; }
+            g_move_news.message = s.valid ? "Copied: " + g_move_news.clipboard : std::string("No hero is in play: nothing copied.");
+            g_move_news.message_new = true;
+        });
+    });
+    button(clip, "Paste", []() {
+        char* clipboard = SDL_GetClipboardText();
+        HeroSpot s;
+        const bool ok = parse_hero_spot(clipboard, s);
+        SDL_free(clipboard);
+        if (!ok) { move_say("The clipboard holds no spot (a line as Copy gives: level,x,y,z,yaw)."); return; }
+        move_fill_spot(s);
+        t.move_edited = true;
+        t.move_level = s.level;
+        move_say("Pasted a spot in level " + std::to_string(s.level) + ". Go moves the hero there.");
+    });
+    text(clip, "the hero's spot as level,x,y,z,yaw", FONT_SMALL, TEXT_DIM);
+
+    t.move_message = text(body, " ", FONT_SMALL, ACCENT);
+    text(body, "The fields follow the hero until you type in one or paste; Follow Hero makes them follow again. Go puts the hero "
+               "at X, Y, Z and turns it to the yaw (the debug display's, in degrees; in a copied line it is in the game's units). "
+               "A hero put well above a floor hangs in the air, and one put under it is sent back to where the level starts: "
+               "Y to Floor sets Y just above the level's floor at X, Z, the nearest at or below the Y typed.", FONT_SMALL, TEXT_DIM);
+}
+
+// Puts what the game thread left for the Move Hero window on screen (context open).
+void refresh_move() {
+    MoveNews news;
+    {
+        std::lock_guard lock(g_move_mutex);
+        if (!g_move_news.here_new && !g_move_news.message_new && !g_move_news.clipboard_new && !g_move_news.stand_new && !g_move_news.follow) return;
+        news = g_move_news;
+        g_move_news.here_new = g_move_news.message_new = g_move_news.clipboard_new = g_move_news.stand_new = g_move_news.follow = false;
+    }
+    if (news.here_new) t.move_here = news.here;
+    if (news.follow) { t.move_edited = false; t.move_level = -1; }
+    if (news.stand_new) { move_fill(1, number_text(news.stand_y, 1)); t.move_edited = true; }
+    if (news.clipboard_new) SDL_SetClipboardText(news.clipboard.c_str());
+    if (news.message_new) move_say(news.message);
+    if (!t.move_edited && t.move_here.valid) move_fill_spot(t.move_here);
+}
+
 void build() {
     t.context = ui::create_context();
     t.context.open();
@@ -807,12 +986,19 @@ void build() {
     add_field(cheats, flag_field("Unlimited ammo (DebugAmmoFlag)", &g.infinite_ammo), GROUP_BAR);
     add_field(cheats, flag_field("All weapons (allweaponsCheat)", &g.all_weapons), GROUP_BAR);
     add_field(cheats, flag_field("All levels open (allLevelCheat)", &g.all_levels), GROUP_BAR);
-    add_field(cheats, ToolField{ ToolField::Toggle, "The game's own debug display (debugMenuEnable)", 0, 1, 1, 1,
+    // The port's own display (jfg_debug_display.cpp), kept between runs like the corner notes. The game's box keeps a
+    // switch of its own: its flag also decides, in the game's crash handler, between showing the crash screens and
+    // just stopping (nothing in the port starts that handler so far, but the flag is the game's to read).
+    add_field(cheats, ToolField{ ToolField::Toggle, "Debug display (level, position, rotation, speed, camera)", 0, 1, 1, 1,
+        [](recomp_context*) { return g.show_debug ? 1 : 0; },
+        [](recomp_context*, int v) { g.show_debug = v != 0; save_options(); } }, GROUP_BAR);
+    add_field(cheats, ToolField{ ToolField::Toggle, "The game's own debug box (debugMenuEnable)", 0, 1, 1, 1,
         [](recomp_context*) { return rd32(ADDR_debugMenuEnable) != 0 ? 1 : 0; },
         [](recomp_context*, int v) { wr32(ADDR_debugMenuEnable, v ? 1u : 0u); } }, GROUP_BAR);
     add_field(cheats, flag_field("Skip the Tribal check (all Tribals count as rescued)", &g.skip_tribal_check), GROUP_BAR);
     add_field(cheats, flag_field("Enemies ignore you (watch squads patrol)", &g.squads_ignore), GROUP_BAR);
-    text(cheats, "The first four switch the game's own retail cheat flags. The Tribal check makes the game's\n"
+    text(cheats, "The first four switch the game's own retail cheat flags. The debug display is the port's own, in the\n"
+                 "bottom left corner; Tools > Move Hero takes its numbers. The Tribal check makes the game's\n"
                  "\"all Tribals rescued\" test pass (game flag 88) without changing your save. Enemies that\n"
                  "ignore you don't see, hear or fight back; turn it on before they spot you.", FONT_SMALL, TEXT_DIM);
 
@@ -821,6 +1007,7 @@ void build() {
     button(tools, "Level Warp...", []() { close_menus(); open_window(t.warp, true); });
     button(tools, "Items...", []() { close_menus(); open_window(t.items, true); });
     button(tools, "Weapons...", []() { close_menus(); open_window(t.weapons, true); });
+    button(tools, "Move Hero...", []() { close_menus(); open_window(t.move, true); });
     add_field(tools, ToolField{ ToolField::Toggle, "Fly camera (F7)", 0, 1, 1, 1,
         [](recomp_context*) { return g_fly.active ? 1 : 0; }, [](recomp_context*, int) { g_fly_toggle_request = true; } }, GROUP_BAR);
     auto saved_flag = [](const char* label, bool* option) {
@@ -878,6 +1065,9 @@ void build() {
     }
     make_window(t.weapons, "Weapons", 52.0f, 20.0f, 44.0f, GROUP_WEAPONS); // below the corner notes (FPS, level)
     add_fields(t.weapons.body, weapon_fields(), GROUP_WEAPONS);
+    make_window(t.move, "Move Hero", 30.0f, 12.0f, 40.0f, GROUP_MOVE);
+    t.move.frame->set_height(46.0f, ui::Unit::Percent); // a handful of rows: it scrolls if the window is small
+    build_move_window();
 
     set_captures(true);
     t.context.close();
@@ -955,8 +1145,8 @@ extern "C" void jfg_tools_key(int scancode, int down, int repeat) {
 // hides them, and puts the game thread's values on screen.
 extern "C" void jfg_tools_ui_frame(void) {
     using namespace jfg;
-    // Tests: JFG_DEBUG_TOOLS="secs[,warp|items|weapons|cheats|tools|game|menu]" opens the tools (and that window or menu)
-    // once; menu opens them as the Select menu's tools button does.
+    // Tests: JFG_DEBUG_TOOLS="secs[,warp|items|weapons|move|cheats|tools|game|menu]" opens the tools (and that window or
+    // menu) once; menu opens them as the Select menu's tools button does.
     static const char* const debug = std::getenv("JFG_DEBUG_TOOLS");
     static const auto debug_start = std::chrono::steady_clock::now();
     static int debug_step = 0;
@@ -970,6 +1160,7 @@ extern "C" void jfg_tools_ui_frame(void) {
             if (w == "warp") open_window(t.warp, true);
             else if (w == "items") open_window(t.items, true);
             else if (w == "weapons") open_window(t.weapons, true);
+            else if (w == "move") open_window(t.move, true);
             else {
                 static const char* const names[] = { "cheats", "tools", "profile", "textures", "game" };
                 for (size_t i = 0; i < std::size(names) && i < t.menus.size(); i++)
@@ -1010,6 +1201,7 @@ extern "C" void jfg_tools_ui_frame(void) {
     if (pad_shown != recompui::get_cont_active()) { pad_shown = !pad_shown; show_input_status(); }
     place_open_menu();
     refresh_values();
+    refresh_move();
     g_toolbar_height = t.bar->get_client_height();
     t.context.close();
 }

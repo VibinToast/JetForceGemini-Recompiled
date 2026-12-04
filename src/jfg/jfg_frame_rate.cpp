@@ -761,7 +761,8 @@ extern "C" uint32_t jfg_frame_sync(uint8_t* rdram_, uint32_t frames) {
     }
     {
         // Scripted testing: JFG_DEBUG_REFLECT=<secs> lists the level's reflective floor batches once;
-        // JFG_DEBUG_TELEPORT="secs,x,y,z" moves the player there once.
+        // JFG_DEBUG_TELEPORT="secs,x,y,z[,yaw]" moves the player there once, and with yaw (the game's units, as the debug
+        // display and JFG_DEBUG_PLAYER show it) turns it: a spot the tools' Copy gives, the seconds in place of its level.
         static const char* const refl = std::getenv("JFG_DEBUG_REFLECT");
         static const char* const tele = std::getenv("JFG_DEBUG_TELEPORT");
         static const auto start = std::chrono::steady_clock::now();
@@ -835,12 +836,12 @@ extern "C" uint32_t jfg_frame_sync(uint8_t* rdram_, uint32_t frames) {
         }
         if (tele != nullptr && !done_t && g_cam.player != 0) {
             float t = 0, x = 0, y = 0, z = 0;
-            std::sscanf(tele, "%f,%f,%f,%f", &t, &x, &y, &z);
+            int yaw = 0;
+            const int given = std::sscanf(tele, "%f,%f,%f,%f,%d", &t, &x, &y, &z, &yaw);
             if (secs >= t) {
                 done_t = true;
-                const uint32_t obj = g_cam.player, data = Obj::Data::get(obj);
-                Obj::PosX::set(obj, x); Obj::PosY::set(obj, y); Obj::PosZ::set(obj, z);
-                if (valid_ptr(data)) { PlayerData::SavedX::set(data, x); PlayerData::SavedY::set(data, y); PlayerData::SavedZ::set(data, z); }
+                const uint16_t turn = (uint16_t)yaw;
+                hero_place(g_cam.player, x, y, z, given >= 5 ? &turn : nullptr); // jfg_debug_display.cpp
             }
         }
     }

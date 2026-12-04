@@ -4,7 +4,7 @@
 // the game's own behaviour and then applies the profile's values. Built-in profiles: Original (the original game;
 // "Default" before 1.3), Modern, Modern and Balanced, Extreme. A new player starts on Modern (start_new_player_profile). Player profiles are bin\profiles\<name>.txt (option lines, and weapon lines with "weapon." in front)
 // and follow changes made while they are active. The active profile's name is kept in jfg_profile.txt.
-// Not part of profiles: cheats, the texture pack choice, texture dumping and the language.
+// Not part of profiles: cheats, the texture pack choice, texture dumping, the language and the debug display.
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -322,6 +322,8 @@ void apply_profile_text(const std::string& text) {
     apply_lines(text, weapons);
     if (g_profile_keep_controls) for (const auto& [k, v] : before) if (is_control_key(k)) apply_option(k.c_str(), v);
     if (const auto it = before.find("language"); it != before.end()) apply_option("language", it->second);
+    // The debug display is a tester's tool, not a setting: choosing a profile leaves it as it is.
+    if (const auto it = before.find("show_debug"); it != before.end()) apply_option("show_debug", it->second);
     push_render_options();
 }
 

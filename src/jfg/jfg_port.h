@@ -424,6 +424,29 @@ std::string profile_preview_text(const std::string& name); // as lines for a pro
 void draw_profiles();                      // the Profiles tab
 void debug_profile_tick();                 // JFG_DEBUG_PROFILE
 
+// --- jfg_debug_display.cpp ---------------------------------------------------------------------------------------
+// The port's own debug display (F10 > Cheats > Debug display) and moving the hero by numbers (F10 > Tools > Move Hero).
+// A spot: where a hero stands and which way it faces. As text it is "level,x,y,z,yaw".
+struct HeroSpot {
+    bool valid = false; // a hero is in play (the level is set either way)
+    int level = -1;
+    float x = 0, y = 0, z = 0;
+    int yaw = 0;        // the game's units: 65536 a turn, signed as JFG_DEBUG_PLAYER logs it
+};
+struct MoveResult { bool moved = false; std::string message; };
+bool debug_display_on();                       // the option, or JFG_DEBUG_DISPLAY
+void debug_display_tick(recomp_context* ctx);  // game thread, start of every tick: reads what the display shows
+void draw_debug_display();                     // game thread, in a UI frame
+HeroSpot hero_spot(recomp_context* ctx);       // where the first player's hero stands (game thread)
+std::string hero_spot_text(const HeroSpot& s);
+bool parse_hero_spot(const char* text, HeroSpot& s);
+float yaw_degrees(int yaw);                    // the game's units as degrees, -180 to 180
+int yaw_units(float degrees);
+void hero_place(uint32_t obj, float x, float y, float z, const uint16_t* yaw); // moves a hero's object, and turns it (yaw given)
+// The level's floor at x, z nearest at or below near_y, and the height to put a hero at to stand on it (game thread).
+bool standing_floor(float x, float z, float near_y, float& floor_y, float& stand_y);
+MoveResult move_hero(recomp_context* ctx, int level, float x, float y, float z, float yaw_in_degrees); // the tools' Go
+
 // --- jfg_ui_window.cpp -------------------------------------------------------------------------------------------
 void draw_cheats();
 void draw_warp();

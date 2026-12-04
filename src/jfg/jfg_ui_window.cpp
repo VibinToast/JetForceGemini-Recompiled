@@ -380,13 +380,17 @@ void draw_cheats() {
     ImGui::Checkbox("Unlimited ammo (game's DebugAmmoFlag)", &g.infinite_ammo);
     ImGui::Checkbox("All weapons (game's allweaponsCheat)", &g.all_weapons);
     ImGui::Checkbox("All levels open (game's allLevelCheat)", &g.all_levels);
+    // The port's own display (jfg_debug_display.cpp), kept between runs. The game's box keeps a switch of its own: its
+    // flag is also read by the game's crash handler (see the same two rows in jfg_ui_tools.cpp).
+    if (ImGui::Checkbox("Debug display (level, position, rotation, speed, camera)", &g.show_debug)) save_options();
     bool game_debug = rd32(ADDR_debugMenuEnable) != 0;
-    if (ImGui::Checkbox("Game's own debug display (debugMenuEnable)", &game_debug)) {
+    if (ImGui::Checkbox("The game's own debug box (debugMenuEnable)", &game_debug)) {
         wr32(ADDR_debugMenuEnable, game_debug ? 1 : 0);
     }
     ImGui::Checkbox("Skip the Tribal check (all Tribals count as rescued)", &g.skip_tribal_check);
     ImGui::Checkbox("Enemies ignore you (watch squads patrol)", &g.squads_ignore);
-    ImGui::TextDisabled("The first four switch the game's own retail cheat flags. The Tribal check makes the game's\n"
+    ImGui::TextDisabled("The first four switch the game's own retail cheat flags. The debug display is the port's own, in the\n"
+                        "bottom left corner; the Level warp tab's Move hero takes its numbers. The Tribal check makes the game's\n"
                         "\"all Tribals rescued\" test pass (game flag 88) without changing your save. Enemies that\n"
                         "ignore you don't see, hear or fight back; turn it on before they spot you.");
 }
@@ -418,6 +422,70 @@ void draw_warp() {
     }
     ImGui::TextDisabled("Names are the developers' internal ones (Forest = Goldwood, CargoShip = S.S. Anubis,\n"
                         "AlphaSewer = Sekhmet, ...). Entries ending in Seq are cutscenes. Use from inside a game.");
+}
+
+// Under the level warp: the hero to a position and facing typed in, as F10 > Tools > Move Hero (jfg_debug_display.cpp
+// does the work for both). The fields show where the hero is until one is clicked in or pasted into.
+static void draw_move_hero(recomp_context* ctx) {
+    static float pos[3] = {}, yaw = 0.0f; // the yaw in degrees
+    static bool edited = false;
+    static int spot_level = -1;           // the level a pasted spot is in, -1: wherever the hero is
+    static std::string message;
+    options_section("Move hero");
+    const HeroSpot here = hero_spot(ctx);
+    if (here.valid) {
+        ImGui::Text("Now: x %.1f   y %.1f   z %.1f   yaw %.2f deg (game %d)", here.x, here.y, here.z, yaw_degrees(here.yaw), here.yaw);
+        if (!edited) { pos[0] = here.x; pos[1] = here.y; pos[2] = here.z; yaw = yaw_degrees(here.yaw); }
+    }
+    else ImGui::TextDisabled("No hero in play.");
+    ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x * 0.55f, ImGui::GetFontSize() * 22.0f));
+    edited |= ImGui::InputFloat3("X, Y, Z", pos, "%.1f");
+    edited |= ImGui::IsItemActive();
+    ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x * 0.55f, ImGui::GetFontSize() * 22.0f));
+    edited |= ImGui::InputFloat("Yaw (degrees)", &yaw, 0.0f, 0.0f, "%.2f");
+    edited |= ImGui::IsItemActive();
+    if (ImGui::Button("Go")) {
+        const MoveResult r = move_hero(ctx, spot_level, pos[0], pos[1], pos[2], yaw);
+        message = r.message;
+        if (r.moved) { edited = false; spot_level = -1; }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Follow hero")) { edited = false; spot_level = -1; message.clear(); }
+    ImGui::SameLine();
+    if (ImGui::Button("Y to floor")) {
+        float floor_y = 0.0f, stand_y = 0.0f;
+        if (standing_floor(pos[0], pos[2], pos[1], floor_y, stand_y)) {
+            pos[1] = stand_y;
+            edited = true;
+            message = "Y is just above the level's floor there. Go moves the hero onto it.";
+        }
+        else message = "The level has no floor at that X, Z.";
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Copy")) {
+        if (here.valid) {
+            const std::string text = hero_spot_text(here);
+            ImGui::SetClipboardText(text.c_str());
+            message = "Copied: " + text;
+        }
+        else message = "No hero is in play: nothing copied.";
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Paste")) {
+        HeroSpot s;
+        if (parse_hero_spot(ImGui::GetClipboardText(), s)) {
+            pos[0] = s.x; pos[1] = s.y; pos[2] = s.z; yaw = yaw_degrees(s.yaw);
+            edited = true;
+            spot_level = s.level;
+            message = "Pasted a spot in level " + std::to_string(s.level) + ". Go moves the hero there.";
+        }
+        else message = "The clipboard holds no spot (a line as Copy gives: level,x,y,z,yaw).";
+    }
+    if (!message.empty()) ImGui::TextWrapped("%s", message.c_str());
+    options_help("Go puts the hero at X, Y, Z and turns it to the yaw (the debug display's, in degrees). Copy puts the hero's spot "
+                 "on the clipboard as level,x,y,z,yaw (the yaw in the game's units) for a report; Paste takes such a line. A hero "
+                 "put well above a floor hangs in the air, and one put under it is sent back to where the level starts: Y to "
+                 "floor sets Y just above the level's floor at X, Z, the nearest at or below the Y typed.");
 }
 
 // The Mod API tab: how often each event fires, and how often anything listened (an active port option or a mod's
@@ -505,7 +573,7 @@ void draw_debug_window(recomp_context* ctx) {
                 ImGui::TextWrapped("Lighting has its own tool now: press F12.");
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Level warp")) { draw_warp(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Level warp")) { draw_warp(); draw_move_hero(ctx); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Weapons")) { draw_weapons(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Items")) {
                 if (in_game) draw_inventory(ctx); else ImGui::TextDisabled("No game loaded.");

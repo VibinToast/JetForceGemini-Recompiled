@@ -78,6 +78,7 @@ void apply_option(const char* key, int value) {
     if (std::strcmp(key, "show_fps") == 0) g.show_fps = value != 0;
     else if (std::strcmp(key, "show_level") == 0) g.show_level = value != 0;
     else if (std::strcmp(key, "show_pack") == 0) g.show_pack = value != 0;
+    else if (std::strcmp(key, "show_debug") == 0) g.show_debug = value != 0;
     else if (std::strcmp(key, "dump_by_level") == 0) g.dump_by_level = value != 0;
     else if (std::strcmp(key, "no_lod") == 0) g.no_lod = value != 0;
     else if (std::strcmp(key, "far_objects") == 0) g.far_objects = value != 0;
@@ -227,6 +228,7 @@ std::string options_text(const State& s) {
     std::snprintf(buf, sizeof(buf), "sprint=%d\nsprint_speed=%d\nsprint_aiming=%d\n", s.sprint ? 1 : 0, s.sprint_speed, s.sprint_aiming ? 1 : 0); out += buf;
     std::snprintf(buf, sizeof(buf), "sprint_swimming=%d\nsprint_swim_speed=%d\n", s.sprint_swimming ? 1 : 0, s.sprint_swim_speed); out += buf;
     std::snprintf(buf, sizeof(buf), "pause_in_menu=%d\n", s.pause_in_menu ? 1 : 0); out += buf;
+    std::snprintf(buf, sizeof(buf), "show_debug=%d\n", s.show_debug ? 1 : 0); out += buf;
     return out;
 }
 

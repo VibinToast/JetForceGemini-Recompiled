@@ -64,6 +64,7 @@ extern "C" void jfg_debug_frame(uint8_t* rdram, recomp_context* ctx) {
     }
     jfg::api::fire(rdram, ctx, jfg::api::Event::GameTick, (int32_t)rd32(ADDR_delayDat));
     jfg::api::mod_camera_tick();
+    debug_display_tick(ctx); // the debug display's numbers; before the restore: the camera still holds the view last drawn
     jfg_camera_restore();
     load_options();
     update_dump_folder();
@@ -238,7 +239,8 @@ extern "C" void jfg_debug_frame(uint8_t* rdram, recomp_context* ctx) {
     std::string script_text;
     float script_alpha = 0.0f;
     const bool script_toast = lua_overlay_text(script_text, script_alpha);
-    dino::debug_ui::backend::set_overlay(hint_active || g.show_fps || g.show_level || g.show_pack || pack_toast || save_toast || update_toast || script_toast);
+    const bool debug_display = debug_display_on();
+    dino::debug_ui::backend::set_overlay(hint_active || g.show_fps || g.show_level || g.show_pack || debug_display || pack_toast || save_toast || update_toast || script_toast);
 
     dino::debug_ui::ui_frame_begin();
     if (hint_active && dino::debug_ui::backend::in_ui_frame()) {
@@ -368,6 +370,7 @@ extern "C" void jfg_debug_frame(uint8_t* rdram, recomp_context* ctx) {
             y += extent.y + pad * 1.4f;
         }
     }
+    if (debug_display && dino::debug_ui::backend::in_ui_frame()) draw_debug_display(); // bottom left (jfg_debug_display.cpp)
     if (dino::debug_ui::is_open() && dino::debug_ui::backend::in_ui_frame()) {
         load_level_names();
         draw_debug_window(ctx);

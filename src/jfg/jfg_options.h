@@ -30,6 +30,7 @@ struct State {
     bool show_fps = false;         // frame rate in the top right corner
     bool show_level = false;       // level number and name in the top right corner
     bool show_pack = false;        // texture pack in use in the top right corner
+    bool show_debug = false;       // the debug display in the bottom left corner (jfg_debug_display.cpp); not part of profiles
     bool dump_by_level = false;    // texture dumping: one sub-folder per level (texture_dump/<number> <name>)
     bool no_lod = false;           // always draw objects with their full-detail model, see apply_no_lod()
     bool far_objects = false;      // no draw distance for objects, see apply_no_lod()
