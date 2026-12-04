@@ -1577,6 +1577,11 @@ bool hifi_active() {
     return env != nullptr ? std::atoi(env) != 0 : g.high_fidelity;
 }
 
+int hifi_quality() {
+    static const char* const env = std::getenv("JFG_HIFI_QUALITY"); // 0-3 for this session, for measuring each preset
+    return std::clamp(env != nullptr ? std::atoi(env) : g.hifi_quality, 0, 3);
+}
+
 bool ray_tracing_active() {
     static bool checked = false;
     if (!checked) {

@@ -223,6 +223,8 @@ GRAPHICS = [
      "Lights the levels, characters and objects per pixel: shots, torches and lamps light what they face and cast real shadows, and levels can have a directional light, surface detail and shine. <b>Off</b>: the game's own lighting. Each level's look can be tuned with the lighting tool (F12)."),
     ("bool", "high_fidelity", "High Fidelity", None,
      "Makes the game look like a modern one: real light with tone mapping, exposure that adapts, and bloom. <b>Off</b>: the game as it is. Changes apply from the next start. Needs a fast graphics card."),
+    ("choice", "hifi_quality", "High Fidelity Quality", [(0, "Low"), (1, "Medium"), (2, "High"), (3, "Ultra")],
+     "How much of High Fidelity is drawn. <b>Low</b>: no ray tracing (for graphics cards without it), less grass and rain, no heat haze or indirect light. <b>Medium</b>: ray-traced shadows, still less grass. <b>High</b>: everything as each level sets it. <b>Ultra</b>: denser grass reaching further, and more rain."),
     ("bool", "ray_tracing", "Ray Tracing", None,
      "Ray-traced shadows, ambient occlusion, indirect light and reflections, with Modern Lighting on, where the graphics card can trace rays. Which of them are used is set in the lighting tool (F12). <b>Off</b>: none of them, and shadows come from shadow maps. Needs a fast graphics card."),
     ("choice", "api_option", "Graphics API", [(0, "Auto"), (1, "DirectX 12"), (2, "Vulkan")],

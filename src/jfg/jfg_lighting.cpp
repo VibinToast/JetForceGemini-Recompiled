@@ -534,7 +534,8 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     rt64_jfg_debug_shadow.store(s.debug_shadow.load() ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_facing.store(active ? std::clamp(s.facing.load(), 0, 100) / 100.0f : 0.0f, std::memory_order_relaxed);
     rt64_jfg_unlit_objects.store((mode > 0 && s.unlit_objects.load()) ? 1 : 0, std::memory_order_relaxed);
-    rt64_jfg_ray_shadows.store((active && ray_tracing_active()) ? 1 : 0, std::memory_order_relaxed); // every ray-traced feature
+    // Every ray-traced feature. High Fidelity on Low draws as a card without ray tracing would (shadow maps, no rays at all).
+    rt64_jfg_ray_shadows.store((active && ray_tracing_active() && !(hifi_active() && (hifi_quality() == 0))) ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_hifi.store(hifi_active() ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_hifi_exposure.store(s.hifi_exposure.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_sun.store(s.hifi_sun.load() / 100.0f, std::memory_order_relaxed);
@@ -548,8 +549,12 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     }
     {
         hifi_grass_mode(0); // reads the list the first time
-        const float grass_params[9] = { s.hifi_grass.load() ? 1.0f : 0.0f, s.hifi_grass_density.load() / 100.0f, s.hifi_grass_dry.load() / 100.0f, s.hifi_grass_height.load() / 100.0f,
-            (float)s.hifi_grass_reach.load(), s.hifi_grass_bright.load() / 100.0f, s.hifi_flowers.load() / 100.0f,
+        // The quality preset (Low, Medium, High = as set, Ultra) scales how dense the grass is and how far it reaches.
+        static const float grass_density_scale[4] = { 0.4f, 0.7f, 1.0f, 1.3f };
+        static const float grass_reach_scale[4] = { 0.6f, 0.8f, 1.0f, 1.5f };
+        const int q = hifi_quality();
+        const float grass_params[9] = { s.hifi_grass.load() ? 1.0f : 0.0f, s.hifi_grass_density.load() / 100.0f * grass_density_scale[q], s.hifi_grass_dry.load() / 100.0f, s.hifi_grass_height.load() / 100.0f,
+            (float)s.hifi_grass_reach.load() * grass_reach_scale[q], s.hifi_grass_bright.load() / 100.0f, s.hifi_flowers.load() / 100.0f,
             (float)s.hifi_grass_push_radius.load(), s.hifi_grass_push_strength.load() / 100.0f };
         for (int i = 0; i < 9; i++) rt64_jfg_hifi_grass[i].store(grass_params[i], std::memory_order_relaxed);
     }
@@ -566,7 +571,7 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
         static const char* const hifi_fire_env = std::getenv("JFG_HIFI_FIRE"); // 0: the game's fire, for comparing
         const float fire_params[8] = { (s.hifi_fire.load() && (hifi_fire_env == nullptr || std::atoi(hifi_fire_env) != 0)) ? 1.0f : 0.0f,
             s.hifi_fire_glow.load() / 100.0f, s.hifi_fire_motion.load() / 100.0f, s.hifi_fire_soft.load() / 100.0f, s.hifi_fire_embers.load() / 100.0f,
-            s.hifi_fire_smoke.load() / 100.0f, s.hifi_fire_haze.load() / 100.0f, s.hifi_fire_flicker.load() / 100.0f };
+            s.hifi_fire_smoke.load() / 100.0f, (hifi_quality() == 0) ? 0.0f : s.hifi_fire_haze.load() / 100.0f, s.hifi_fire_flicker.load() / 100.0f }; // no haze on Low
         for (int i = 0; i < 8; i++) rt64_jfg_hifi_fire[i].store(fire_params[i], std::memory_order_relaxed);
     }
     {
@@ -620,8 +625,9 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
         static float wet = 0.0f;
         const float speed = std::max(s.hifi_wet_speed.load(), 1) / 100.0f;
         wet = density > 0.01f ? std::min(wet + dt * speed * (0.2f + density) / 25.0f, 1.0f) : std::max(wet - dt * speed / 60.0f, 0.0f);
+        static const float rain_scale[4] = { 0.5f, 0.75f, 1.0f, 1.25f }; // the quality preset: how many drops
         const float rain_params[10] = { (s.hifi_rain.load() && hifi_active()) ? 1.0f : 0.0f, density, wind_x, wind_z, wet, flash, storm,
-            s.hifi_rain_amount.load() / 100.0f, s.hifi_wetness.load() / 100.0f, s.hifi_puddles.load() / 100.0f };
+            s.hifi_rain_amount.load() / 100.0f * rain_scale[hifi_quality()], s.hifi_wetness.load() / 100.0f, s.hifi_puddles.load() / 100.0f };
         for (int i = 0; i < 10; i++) rt64_jfg_hifi_rain[i].store(rain_params[i], std::memory_order_relaxed);
     }
     {
@@ -892,9 +898,11 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     params[25] = std::clamp(s.ray_ao_strength.load(), 0, 200) / 100.0f;
     params[26] = std::clamp(s.ray_sky.load(), 0, 200) / 100.0f;
     params[27] = (float)std::clamp(s.ray_sky_reach.load(), 200, 20000);
-    params[28] = s.ray_gi.load() ? std::clamp(s.ray_gi_strength.load(), 0, 400) / 100.0f : ((on && hifi_active() && s.hifi_gi.load()) ? 1.0f : 0.0f);
+    // High Fidelity's indirect light from High up (the quality preset).
+    const bool hifi_gi = on && hifi_active() && s.hifi_gi.load() && (hifi_quality() >= 2);
+    params[28] = s.ray_gi.load() ? std::clamp(s.ray_gi_strength.load(), 0, 400) / 100.0f : (hifi_gi ? 1.0f : 0.0f);
     // High Fidelity's sky light comes through the probes, so they reach further at the cost of fine detail.
-    params[29] = (float)std::clamp((on && hifi_active() && s.hifi_gi.load() && !s.ray_gi.load()) ? std::max(s.ray_gi_spacing.load(), 200) : s.ray_gi_spacing.load(), 32, 400);
+    params[29] = (float)std::clamp((hifi_gi && !s.ray_gi.load()) ? std::max(s.ray_gi_spacing.load(), 200) : s.ray_gi_spacing.load(), 32, 400);
     params[30] = std::clamp(s.ray_sky_light.load(), 0, 400) / 100.0f;
     params[32] = std::clamp(s.sky_r.load(), 0, 255) / 255.0f;
     params[33] = std::clamp(s.sky_g.load(), 0, 255) / 255.0f;

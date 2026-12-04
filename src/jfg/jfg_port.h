@@ -378,6 +378,7 @@ int lighting_pulse_light();                    // the placed light the tool puls
 bool lighting_active();                        // the player's "Modern Lighting" option allows it
 bool hifi_active();                            // the "High Fidelity" option, or JFG_HIFI
 bool ray_tracing_active();                     // ... and the "Ray Tracing" option (every ray-traced feature)
+int hifi_quality();                            // the "High Fidelity Quality" option (0 Low - 3 Ultra), or JFG_HIFI_QUALITY
 void lighting_tool_tick(recomp_context* ctx);  // game thread, every tick
 void draw_lighting_tool(recomp_context* ctx);  // game thread, in a UI frame while the tool is open
 

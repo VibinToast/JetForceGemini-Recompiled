@@ -49,6 +49,8 @@ struct State {
     bool smooth_shadows = true;    // "Smooth Shadows": character shadows follow the in-between frames (jfg_shadow_interp.cpp)
     bool modern_lighting = false;  // "Modern Lighting": lights per pixel, shadows and the lighting tool's settings (jfg_lighting.cpp)
     bool high_fidelity = false;    // "High Fidelity": linear light, tone mapping and the rest (from the next start)
+    int  hifi_quality = 2;         // "High Fidelity Quality": 0 Low (no ray tracing), 1 Medium, 2 High (each level's settings as
+                                   // they are), 3 Ultra; scales them in jfg_lighting.cpp (hifi_quality())
     bool ray_tracing = false;      // "Ray Tracing": every ray-traced lighting feature, with Modern Lighting (the lighting tool picks which)
     int  interp_limit = 0;         // only read from older settings files: the old Interpolation Limit, carried over to Smooth Motion
     bool widescreen = false;       // render the 3D view to the full window width, see jfg_widescreen_active()
