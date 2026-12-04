@@ -1637,8 +1637,20 @@ bool hifi_active() {
 }
 
 int hifi_quality() {
-    static const char* const env = std::getenv("JFG_HIFI_QUALITY"); // 0-3 for this session, for measuring each preset
-    return std::clamp(env != nullptr ? std::atoi(env) : g.hifi_quality, 0, 3);
+    // 0-3 for this session, for measuring each preset; "a,s,b[,t,c]": a until s seconds after the first call, then b (then
+    // c from t): switches in the menu while playing.
+    static const char* const env = std::getenv("JFG_HIFI_QUALITY");
+    if (env == nullptr) return std::clamp(g.hifi_quality, 0, 3);
+    static int q[3] = { 0, 0, 0 };
+    static double at[2] = { -1.0, 1e9 };
+    static const auto start = std::chrono::steady_clock::now();
+    if (at[0] < -0.5) {
+        const int n = std::sscanf(env, "%d,%lf,%d,%lf,%d", &q[0], &at[0], &q[1], &at[1], &q[2]);
+        if (n < 3) { q[0] = q[1] = q[2] = std::atoi(env); at[0] = 0.0; at[1] = 1e9; }
+        else if (n < 5) { q[2] = q[1]; at[1] = 1e9; }
+    }
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    return std::clamp((seconds < at[0]) ? q[0] : ((seconds < at[1]) ? q[1] : q[2]), 0, 3);
 }
 
 bool ray_tracing_active() {
