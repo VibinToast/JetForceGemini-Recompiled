@@ -5,6 +5,7 @@
 #include <stack>
 #include <stdarg.h>
 #include <filesystem>
+#include <cstring>
 
 #include "config/config.hpp"
 #include "recomp.h"
@@ -267,7 +268,9 @@ static void fatal_signal_handler(int signo, siginfo_t* info, void* extra) {
         Dl_info info = {};
         link_map* linkMap;
         if (dladdr1(trace[i], &info, (void**)&linkMap, RTLD_DL_LINKMAP) && info.dli_fname && info.dli_fname[0] != '\0') {
-            crash_printf(&log_context, "%s", info.dli_fname);
+            // JFG PORT: the file's name only (its path holds the player's home folder; crash.log gets posted publicly).
+            const char* slash = strrchr(info.dli_fname, '/');
+            crash_printf(&log_context, "%s", (slash != nullptr) ? (slash + 1) : info.dli_fname);
 
             if (info.dli_sname != NULL || linkMap->l_addr != 0) {
                 crash_printf(&log_context, "(");
@@ -412,8 +415,9 @@ static LONG WINAPI unhandled_exception_handler(EXCEPTION_POINTERS *ep) {
     }
 
     // JFG PORT: first what needs nothing loaded and can't take long: the build, where it faulted and the stack as
-    // module+offset, the game's own state; then the dump; the slow symbol lookup last (it loads every module's symbols, seconds,
-    // and a crash cut short there still left everything above).
+    // module+offset; then the dump; then the game's own state (it reads the game's memory and could fault itself, which would
+    // lose a dump made after it); the slow symbol lookup last (it loads every module's symbols, seconds, and a crash cut short
+    // there still left everything above).
     crash_print_build(&log_context);
     crash_printf(&log_context, "Faulted at: ");
     crash_print_module_offset(&log_context, ex->ExceptionAddress);
@@ -428,8 +432,6 @@ static LONG WINAPI unhandled_exception_handler(EXCEPTION_POINTERS *ep) {
     }
     crash_printf(&log_context, "**** STACK (module+offset) END ****\n");
 
-    common_crash_handler(&log_context);
-
     {
         crash_keep_previous("crash.dmp", "crash.previous.dmp");
         auto dumpPath = dino::config::get_app_folder_path() / "crash.dmp";
@@ -441,9 +443,12 @@ static LONG WINAPI unhandled_exception_handler(EXCEPTION_POINTERS *ep) {
             dump.ClientPointers = FALSE;
             MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), dumpFile, MiniDumpNormal, &dump, nullptr, nullptr);
             CloseHandle(dumpFile);
-            crash_printf(&log_context, "Crash dump written to: %ls\n", dumpPath.c_str());
+            // The file's name only: the full path holds the player's Windows user name, and crash.log gets posted publicly.
+            crash_printf(&log_context, "Crash dump written to crash.dmp (next to this crash.log)\n");
         }
     }
+
+    common_crash_handler(&log_context);
 
     if (SymInitialize(GetCurrentProcess(), nullptr, TRUE)) {
         SymSetOptions(SYMOPT_LOAD_LINES);
@@ -478,7 +483,9 @@ static LONG WINAPI unhandled_exception_handler(EXCEPTION_POINTERS *ep) {
             IMAGEHLP_MODULE module {};
             module.SizeOfStruct = sizeof(IMAGEHLP_MODULE);
             if (SymGetModuleInfo(GetCurrentProcess(), frame.AddrPC.Offset, &module)) {
-                crash_printf(&log_context, "%s", module.ImageName);
+                // JFG PORT: the file's name only (its path holds the player's user name; crash.log gets posted publicly).
+                const char* slash = strrchr(module.ImageName, '\\');
+                crash_printf(&log_context, "%s", (slash != nullptr) ? (slash + 1) : module.ImageName);
             }
 
             symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
