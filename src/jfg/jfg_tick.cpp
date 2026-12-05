@@ -56,6 +56,17 @@ void request_warp(int level, int character, int entrance, int front_mode) {
 
 // Called once per game tick on the game's main thread (hook at the entry of func_80044FAC_45BAC).
 extern "C" void jfg_debug_frame(uint8_t* rdram, recomp_context* ctx) {
+    // JFG_DEBUG_CRASH=<seconds>: after that long, read address 0x50 on the game thread (JFG-176's fault), to test what the
+    // crash handler writes (src/runtime/crash.cpp).
+    {
+        static const char* const crash_env = std::getenv("JFG_DEBUG_CRASH");
+        static const auto crash_start = std::chrono::steady_clock::now();
+        if ((crash_env != nullptr) && (std::chrono::duration<double>(std::chrono::steady_clock::now() - crash_start).count() > std::atof(crash_env))) {
+            std::fprintf(stderr, "[jfg] JFG_DEBUG_CRASH: crashing now\n");
+            volatile int* const nowhere = reinterpret_cast<volatile int*>(uintptr_t(0x50));
+            (void)*nowhere;
+        }
+    }
     g_rdram = rdram;
     static bool noted = false; // the mods are loaded by the first tick: where each code mod went, for crash reports
     if (!noted) {
