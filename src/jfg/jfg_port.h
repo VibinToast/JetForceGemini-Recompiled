@@ -332,6 +332,7 @@ struct LightingSettings {
     std::atomic<int> wisps_turn{ 0 };
     std::atomic<int> wisps_cover{ 45 };
     std::atomic<int> wisps_seed{ 1 };
+    std::atomic<int> sky_shown{ 0 };
     std::atomic<int> body1{ 0 };
     std::atomic<int> body1_yaw{ 120 };
     std::atomic<int> body1_pitch{ 25 };
@@ -409,6 +410,8 @@ struct LightingSettings {
     std::atomic<int> hifi_ambient{ 60 };     // ... how much of the level's painted colours stay as ambient (%)
     std::atomic<bool> hifi_gi{ true };       // ... the indirect light's probes, with ray tracing
     std::atomic<int> hifi_exposure{ 100 };   // High Fidelity: exposure on top of the adapted one (%)
+    std::atomic<int> hifi_sky_tint{ 100 };   // High Fidelity: how much of the painted sky's colour its light takes (%)
+    std::atomic<int> hifi_auto_exposure{ 100 }; // High Fidelity: how much the view adapts to its brightness (%)
     std::atomic<int> hifi_bloom{ 30 };       // ... bloom from what is brighter than white (%)
     std::atomic<int> hifi_saturation{ 100 }; // ... colour grade: saturation (%)
     std::atomic<int> hifi_gamma{ 100 };      // ... gamma (%, 100 = none)

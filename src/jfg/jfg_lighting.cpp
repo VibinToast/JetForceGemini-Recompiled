@@ -54,7 +54,7 @@ extern std::atomic<float> rt64_jfg_facing;     // ...
 extern std::atomic<int> rt64_jfg_unlit_objects; // ...
 extern std::atomic<int> rt64_jfg_ray_shadows;   // ...
 extern std::atomic<int> rt64_jfg_hifi;          // ...
-extern std::atomic<float> rt64_jfg_hifi_exposure, rt64_jfg_hifi_bloom, rt64_jfg_hifi_saturation, rt64_jfg_hifi_gamma;
+extern std::atomic<float> rt64_jfg_hifi_exposure, rt64_jfg_hifi_auto_exposure, rt64_jfg_hifi_sky_tint, rt64_jfg_hifi_bloom, rt64_jfg_hifi_saturation, rt64_jfg_hifi_gamma;
 extern std::atomic<float> rt64_jfg_hifi_lift[3], rt64_jfg_hifi_gain[3];
 extern std::atomic<float> rt64_jfg_hifi_sun, rt64_jfg_hifi_sky, rt64_jfg_hifi_ambient;
 extern std::atomic<int> rt64_jfg_hifi_sky_on;
@@ -70,7 +70,7 @@ extern std::atomic<float> rt64_jfg_hifi_lens[5];
 void rt64_jfg_grass_set_textures(const std::vector<uint64_t>& hashes, const std::vector<uint64_t>& always_thick); // lib/rt64
 extern std::atomic<float> rt64_jfg_hifi_sky_params[11];
 extern std::atomic<float> rt64_jfg_hifi_sky_look[28]; // the sky's look (rt64_jfg_light.h skyAir to skyGlow)
-extern std::atomic<float> rt64_jfg_hifi_sky_layers[96]; // the sky's layers (rt64_jfg_light.h skyLayers)
+extern std::atomic<float> rt64_jfg_hifi_sky_layers[100]; // the sky's layers (rt64_jfg_light.h skyLayers)
 extern std::atomic<float> rt64_jfg_hifi_clouds, rt64_jfg_hifi_cloud_thickness, rt64_jfg_hifi_wind, rt64_jfg_hifi_wind_dir, rt64_jfg_hifi_cloud_shadows;
 extern std::atomic<float> rt64_jfg_hifi_detail, rt64_jfg_hifi_parallax, rt64_jfg_hifi_occlusion, rt64_jfg_hifi_shine;
 extern std::atomic<float> rt64_jfg_shadows;    // ...
@@ -605,6 +605,8 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     rt64_jfg_ray_shadows.store((active && ray_tracing_active() && !(hifi_active() && (hifi_quality() == 0))) ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_hifi.store(hifi_active() ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_hifi_exposure.store(s.hifi_exposure.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_sky_tint.store(std::clamp(s.hifi_sky_tint.load(), 0, 100) / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_auto_exposure.store(std::clamp(s.hifi_auto_exposure.load(), 0, 100) / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_sun.store(s.hifi_sun.load() / 100.0f, std::memory_order_relaxed);
     static const char* const hifi_sky_env = std::getenv("JFG_HIFI_SKY"); // 0: the game's sky, for comparing
     rt64_jfg_hifi_sky_on.store((!s.hifi_game_sky.load() && (hifi_sky_env == nullptr || std::atoi(hifi_sky_env) != 0)) ? 1 : 0, std::memory_order_relaxed);
@@ -638,7 +640,7 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
             out[1] = std::sin(p);
             out[2] = std::cos(p) * std::cos(y);
         };
-        float v[96] = {};
+        float v[100] = {};
         auto put4 = [&](int row, float a, float b, float c, float d) { v[row * 4] = a; v[row * 4 + 1] = b; v[row * 4 + 2] = c; v[row * 4 + 3] = d; };
         put4(0, lin(s.sky_low_r), lin(s.sky_low_g), lin(s.sky_low_b), (s.sky_low_at.load() > 0) ? rad((float)s.sky_low_at.load()) : -1.0f);
         put4(1, lin(s.sky_high_r), lin(s.sky_high_g), lin(s.sky_high_b), (s.sky_high_at.load() > 0) ? rad((float)s.sky_high_at.load()) : -1.0f);
@@ -675,9 +677,10 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
         put4(19, lin(s.galaxy_r), lin(s.galaxy_g), lin(s.galaxy_b), s.nebula.load() / 100.0f);
         put4(20, lin(s.nebula_r), lin(s.nebula_g), lin(s.nebula_b), s.nebula_size.load() / 100.0f);
         put4(21, lin(s.nebula2_r), lin(s.nebula2_g), lin(s.nebula2_b), (float)s.nebula_seed.load());
+        put4(24, (float)s.sky_shown.load(), s.hifi_exposure.load() / 100.0f, std::clamp(s.hifi_auto_exposure.load(), 0, 100) / 100.0f, 0.0f);
         put4(22, lin(s.wisps_r), lin(s.wisps_g), lin(s.wisps_b), s.wisps.load() / 100.0f);
         put4(23, 100.0f / std::max(s.wisps_size.load(), 1), (float)std::max(s.wisps_stretch.load(), 1), rad((float)s.wisps_turn.load()), s.wisps_cover.load() / 100.0f + s.wisps_seed.load() * 10.0f);
-        for (int i = 0; i < 96; i++) rt64_jfg_hifi_sky_layers[i].store(v[i], std::memory_order_relaxed);
+        for (int i = 0; i < 100; i++) rt64_jfg_hifi_sky_layers[i].store(v[i], std::memory_order_relaxed);
     }
     {
         hifi_grass_mode(0); // reads the list the first time
