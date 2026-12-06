@@ -372,7 +372,7 @@ std::vector<Setting>& settings_table() {
         { "ridge1_r", "Far ridges colour", &s.ridge1_r, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
         { "ridge1_g", "Far ridges colour G", &s.ridge1_g, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
         { "ridge1_b", "Far ridges colour B", &s.ridge1_b, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
-        { "ridge1_rough", "Far ridges count", &s.ridge1_rough, nullptr, 1, 40, Group::HifiSkyLayers, false, "How many peaks round the horizon." },
+        { "ridge1_rough", "Far ridges count", &s.ridge1_rough, nullptr, 1, 300, Group::HifiSkyLayers, false, "How many peaks round the horizon. Over 40: a treeline, that many tree crowns (sharpness: round tops to firs)." },
         { "ridge1_sharp", "Far ridges sharpness (%)", &s.ridge1_sharp, nullptr, 0, 100, Group::HifiSkyLayers, false, "0: rolling hills; 100: jagged peaks; flat-topped mesas in between with high counts." },
         { "ridge1_haze", "Far ridges haze (%)", &s.ridge1_haze, nullptr, 0, 100, Group::HifiSkyLayers, false, "How much they fade into the horizon's colour." },
         { "ridge1_seed", "Far ridges shape", &s.ridge1_seed, nullptr, 0, 999, Group::HifiSkyLayers, false, "" },
@@ -380,7 +380,7 @@ std::vector<Setting>& settings_table() {
         { "ridge2_r", "Near ridges colour", &s.ridge2_r, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
         { "ridge2_g", "Near ridges colour G", &s.ridge2_g, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
         { "ridge2_b", "Near ridges colour B", &s.ridge2_b, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
-        { "ridge2_rough", "Near ridges count", &s.ridge2_rough, nullptr, 1, 40, Group::HifiSkyLayers, false, "" },
+        { "ridge2_rough", "Near ridges count", &s.ridge2_rough, nullptr, 1, 300, Group::HifiSkyLayers, false, "" },
         { "ridge2_sharp", "Near ridges sharpness (%)", &s.ridge2_sharp, nullptr, 0, 100, Group::HifiSkyLayers, false, "" },
         { "ridge2_haze", "Near ridges haze (%)", &s.ridge2_haze, nullptr, 0, 100, Group::HifiSkyLayers, false, "" },
         { "ridge2_seed", "Near ridges shape", &s.ridge2_seed, nullptr, 0, 999, Group::HifiSkyLayers, false, "" },
@@ -1985,6 +1985,7 @@ void lighting_tool_tick(recomp_context* ctx) {
     const int sky = (int16_t)rd16(ADDR_skyObject);
     if (level != g_level || sky != g_sky) {
         g_sky = sky; // the sky is set up as the level loads, a moment after its number changes
+        std::fprintf(stderr, "[jfg] level %d, sky %d\n", level, sky);
         load_level(level);
         // Test switch: JFG_LIGHTING_PRESET=<name> applies that preset at every level load (scripted runs).
         static const char* const preset = std::getenv("JFG_LIGHTING_PRESET");
