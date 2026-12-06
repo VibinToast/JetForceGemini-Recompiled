@@ -259,3 +259,8 @@ lightObject
 lightSingleLight
 lightTwoLights
 lightMultiLight
+
+# The D-pad in the game's own menus, as the stick (JFG-181, jfg_controls.cpp)
+func_80059A98_5A698
+joyGetStickX
+joyGetStickY

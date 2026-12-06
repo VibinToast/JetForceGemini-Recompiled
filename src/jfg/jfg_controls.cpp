@@ -979,3 +979,41 @@ JFG_WRAP(objMoveXYZ) {
     objMoveXYZ_orig(rdram, ctx);
     if (platform) jfg_platform_move(0);
 }
+
+// JFG-181: the D-pad moves through the game's own menus as the stick does. Every one of them (the pause screens, the front
+// end, the planet map) takes its steps from func_80059A98_5A698, which reads each player's stick with joyGetStickX / Y and
+// turns a push past 35 into a step with key repeat (frontJoyDx / frontJoyDy); none reads the D-pad. Inside that function
+// only, a held D-pad direction reads as the stick pushed fully that way. Gameplay reads the stick elsewhere, so the D-pad
+// stays the N64 D-pad (weapon select) in play.
+extern "C" void joyGetButtons(uint8_t* rdram, recomp_context* ctx);
+static JfgCaller g_menu_input;
+
+JFG_WRAP(func_80059A98_5A698) {
+    JfgCaller::Scope scope(g_menu_input, ctx, 0x40);
+    func_80059A98_5A698_orig(rdram, ctx);
+}
+
+// The stick as the menus see it: the player's D-pad (N64 bits: up 0x0800, down 0x0400, left 0x0200, right 0x0100) on one
+// axis, or the stick itself when that axis' D-pad isn't held.
+static void menu_dpad_stick(uint8_t* rdram, recomp_context* ctx, gpr player, uint16_t minus, uint16_t plus) {
+    const gpr stick = ctx->r2;
+    ctx->r4 = player;
+    joyGetButtons(rdram, ctx);
+    const uint16_t buttons = (uint16_t)ctx->r2;
+    const int dpad = ((buttons & plus) ? 1 : 0) - ((buttons & minus) ? 1 : 0);
+    ctx->r2 = (dpad != 0) ? (gpr)(int32_t)(dpad * 80) : stick;
+}
+
+JFG_WRAP(joyGetStickX) {
+    const bool menu = g_menu_input.direct(ctx);
+    const gpr player = ctx->r4;
+    joyGetStickX_orig(rdram, ctx);
+    if (menu) menu_dpad_stick(rdram, ctx, player, 0x0200, 0x0100);
+}
+
+JFG_WRAP(joyGetStickY) {
+    const bool menu = g_menu_input.direct(ctx);
+    const gpr player = ctx->r4;
+    joyGetStickY_orig(rdram, ctx);
+    if (menu) menu_dpad_stick(rdram, ctx, player, 0x0400, 0x0800);
+}
