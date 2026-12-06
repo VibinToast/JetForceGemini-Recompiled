@@ -14,6 +14,7 @@
 // reticle at the aim point, its depth and heading digits that change every tick, the target boxes on enemies), and one
 // step for all of them made the reticle shake while turning (issue #8).
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -455,9 +456,18 @@ void cpu_layer_trace_drawn(bool drawn) {
 // CPU-drawn rain and reticles with in-between frames (Smooth Motion): what rainDraw and fxOutputLines add to the finished
 // frame is taken out again and drawn on every presented frame by the render hook. rainDraw is reached only from
 // mainCPUeffects (through TrapDanglingJump); its paths without rain capture nothing.
+// Under High Fidelity with its weather on, the rain is High Fidelity's own (HifiRain.hlsl, drops that stay where they fall in
+// the world): the game's, short dashes drawn on the finished picture that move with the camera, is left out. rainDraw only
+// draws (the rain's density and drift live in the weather state the lighting reads). JFG_HIFI_GAME_RAIN=1 keeps it, to compare.
+extern std::atomic<int> rt64_jfg_hifi;
+extern std::atomic<float> rt64_jfg_hifi_rain[10];
 JFG_WRAP(rainDraw) {
+    static const bool keep_game_rain = (std::getenv("JFG_HIFI_GAME_RAIN") != nullptr) && (std::atoi(std::getenv("JFG_HIFI_GAME_RAIN")) != 0);
+    const bool hifi_rain = (rt64_jfg_hifi.load(std::memory_order_relaxed) != 0) && (rt64_jfg_hifi_rain[0].load(std::memory_order_relaxed) > 0.5f);
     jfg_cpu_rain_before(rdram, ctx);
-    rainDraw_orig(rdram, ctx);
+    if (!hifi_rain || keep_game_rain) {
+        rainDraw_orig(rdram, ctx);
+    }
     jfg_cpu_rain_after(rdram, ctx);
 }
 
