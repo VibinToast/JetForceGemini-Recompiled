@@ -249,6 +249,14 @@ std::vector<Setting>& settings_table() {
           "How much more the air shines looking towards the sun than away from it." },
         { "hifi_air_reach", "Reach (units)", &s.hifi_air_reach, nullptr, 500, 15000, Group::HifiAir, false,
           "How far the air is worked out from the camera. Further covers more, with coarser shafts." },
+        { "hifi_air_extra", "Extra air (%)", &s.hifi_air_extra, nullptr, 0, 400, Group::HifiAir, false,
+          "Air of its own on top of what the level's fog gives, for a level with little or none. 100: half the view gone at "
+          "1500 units." },
+        { "hifi_air_own_colour", "Own air colour", nullptr, &s.hifi_air_own_colour, 0, 1, Group::HifiAir, false,
+          "Off: the air takes the level's fog colour. On: the colour below." },
+        { "hifi_air_r", "Air colour", &s.hifi_air_r, nullptr, 0, 255, Group::HifiAir, false, "The air's colour when Own air colour is on." },
+        { "hifi_air_g", "Air colour G", &s.hifi_air_g, nullptr, 0, 255, Group::HifiAir, false, "" },
+        { "hifi_air_b", "Air colour B", &s.hifi_air_b, nullptr, 0, 255, Group::HifiAir, false, "" },
         { "hifi_horizon_blend", "Horizon blend (%)", &s.hifi_horizon_blend, nullptr, 0, 100, Group::HifiAir, false,
           "Far off, land and sea fade into the sky just over them, so they meet it without a hard line. 0: off." },
         { "hifi_horizon_start", "Blend starts at (units)", &s.hifi_horizon_start, nullptr, 0, 30000, Group::HifiAir, false,
@@ -806,7 +814,7 @@ bool colour_edit(const char* label, int* r, int* g, int* b);
 // A colour of the Sky tab: three rows <name>_r, _g, _b of 0-255, the first's label for the picker.
 bool sky_colour_row(const Setting& t, const char* suffix) {
     const size_t n = std::strlen(t.key);
-    return (t.group == Group::HifiSky) && (t.hi == 255) && (n > 2) && (std::strcmp(t.key + n - 2, suffix) == 0);
+    return ((t.group == Group::HifiSky) || (t.group == Group::HifiAir)) && (t.hi == 255) && (n > 2) && (std::strcmp(t.key + n - 2, suffix) == 0);
 }
 
 void draw_group(Group group) {
