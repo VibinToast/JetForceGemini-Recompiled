@@ -91,7 +91,7 @@ constexpr uint32_t RDRAM_MASK = 0x007FFFFF;
 constexpr float AIM_REACH = 4000.0f;
 
 // --- settings -----------------------------------------------------------------------------------------------------
-enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiSunRays, HifiGrass, HifiWater, HifiFire, HifiAir, HifiWeather, HifiAntiAliasing, Debug };
+enum class Group { Lights, Shadows, Sun, Surfaces, Characters, HifiImage, HifiMaterials, HifiSun, HifiSky, HifiSkyLayers, HifiSpace, HifiSunRays, HifiGrass, HifiWater, HifiFire, HifiAir, HifiWeather, HifiAntiAliasing, Debug };
 struct Setting {
     const char* key;
     const char* label;
@@ -347,6 +347,102 @@ std::vector<Setting>& settings_table() {
         { "hifi_glow_b", "Sun glow colour B", &s.hifi_glow_b, nullptr, 0, 255, Group::HifiSky, false, "" },
         { "hifi_glow", "Sun glow (%)", &s.hifi_glow, nullptr, 0, 500, Group::HifiSky, false, "" },
         { "hifi_glow_size", "Sun glow reach (degrees)", &s.hifi_glow_size, nullptr, 1, 180, Group::HifiSky, false, "How far from the sun its glow reaches (Godot's sun angle max)." },
+        { "sky_low_at", "Low band height (degrees)", &s.sky_low_at, nullptr, 0, 89, Group::HifiSkyLayers, false, "A colour stop between the horizon and the top: the painted sky reaches it at this height. 0: no stop. The Sky tab's painted sky must be on." },
+        { "sky_low_r", "Low band colour", &s.sky_low_r, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "sky_low_g", "Low band colour G", &s.sky_low_g, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "sky_low_b", "Low band colour B", &s.sky_low_b, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "sky_high_at", "High band height (degrees)", &s.sky_high_at, nullptr, 0, 89, Group::HifiSkyLayers, false, "A second stop above the low one. 0: no stop." },
+        { "sky_high_r", "High band colour", &s.sky_high_r, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "sky_high_g", "High band colour G", &s.sky_high_g, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "sky_high_b", "High band colour B", &s.sky_high_b, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "sea", "Cloud sea (%)", &s.sea, nullptr, 0, 100, Group::HifiSkyLayers, false, "A sea of clouds below, for a level that stands above them. 0: none." },
+        { "sea_height", "Cloud sea height (units)", &s.sea_height, nullptr, -30000, 30000, Group::HifiSkyLayers, false, "The height of its top (world units; the level's floor is often near 0)." },
+        { "sea_r", "Cloud sea colour", &s.sea_r, nullptr, 0, 255, Group::HifiSkyLayers, false, "Its sunlit tops." },
+        { "sea_g", "Cloud sea colour G", &s.sea_g, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "sea_b", "Cloud sea colour B", &s.sea_b, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "sea_shade_r", "Cloud sea shade", &s.sea_shade_r, nullptr, 0, 255, Group::HifiSkyLayers, false, "Its shaded hollows." },
+        { "sea_shade_g", "Cloud sea shade G", &s.sea_shade_g, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "sea_shade_b", "Cloud sea shade B", &s.sea_shade_b, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "sea_size", "Cloud sea billow size (units)", &s.sea_size, nullptr, 200, 30000, Group::HifiSkyLayers, false, "" },
+        { "sea_cover", "Cloud sea cover (%)", &s.sea_cover, nullptr, 0, 100, Group::HifiSkyLayers, false, "Lower opens gaps that show the sky below." },
+        { "sea_bright", "Cloud sea brightness (%)", &s.sea_bright, nullptr, 0, 400, Group::HifiSkyLayers, false, "" },
+        { "sea_haze", "Cloud sea haze (units)", &s.sea_haze, nullptr, 1000, 400000, Group::HifiSkyLayers, false, "How far off it melts into the horizon's colour." },
+        { "ridge1", "Far ridges height (tenths of a degree)", &s.ridge1, nullptr, 0, 300, Group::HifiSkyLayers, false, "Distant mountains, mesas or cliffs round the horizon, as silhouettes in the haze. 0: none." },
+        { "ridge1_r", "Far ridges colour", &s.ridge1_r, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "ridge1_g", "Far ridges colour G", &s.ridge1_g, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "ridge1_b", "Far ridges colour B", &s.ridge1_b, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "ridge1_rough", "Far ridges count", &s.ridge1_rough, nullptr, 1, 40, Group::HifiSkyLayers, false, "How many peaks round the horizon." },
+        { "ridge1_sharp", "Far ridges sharpness (%)", &s.ridge1_sharp, nullptr, 0, 100, Group::HifiSkyLayers, false, "0: rolling hills; 100: jagged peaks; flat-topped mesas in between with high counts." },
+        { "ridge1_haze", "Far ridges haze (%)", &s.ridge1_haze, nullptr, 0, 100, Group::HifiSkyLayers, false, "How much they fade into the horizon's colour." },
+        { "ridge1_seed", "Far ridges shape", &s.ridge1_seed, nullptr, 0, 999, Group::HifiSkyLayers, false, "" },
+        { "ridge2", "Near ridges height (tenths of a degree)", &s.ridge2, nullptr, 0, 300, Group::HifiSkyLayers, false, "A nearer row, in front of the far one. 0: none." },
+        { "ridge2_r", "Near ridges colour", &s.ridge2_r, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "ridge2_g", "Near ridges colour G", &s.ridge2_g, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "ridge2_b", "Near ridges colour B", &s.ridge2_b, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "ridge2_rough", "Near ridges count", &s.ridge2_rough, nullptr, 1, 40, Group::HifiSkyLayers, false, "" },
+        { "ridge2_sharp", "Near ridges sharpness (%)", &s.ridge2_sharp, nullptr, 0, 100, Group::HifiSkyLayers, false, "" },
+        { "ridge2_haze", "Near ridges haze (%)", &s.ridge2_haze, nullptr, 0, 100, Group::HifiSkyLayers, false, "" },
+        { "ridge2_seed", "Near ridges shape", &s.ridge2_seed, nullptr, 0, 999, Group::HifiSkyLayers, false, "" },
+        { "wisps", "Wisps (%)", &s.wisps, nullptr, 0, 100, Group::HifiSkyLayers, false, "Thin streaks of high cloud drawn across the sky, like brushstrokes. 0: none." },
+        { "wisps_r", "Wisps colour", &s.wisps_r, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "wisps_g", "Wisps colour G", &s.wisps_g, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "wisps_b", "Wisps colour B", &s.wisps_b, nullptr, 0, 255, Group::HifiSkyLayers, false, "" },
+        { "wisps_size", "Wisps size (%)", &s.wisps_size, nullptr, 20, 400, Group::HifiSkyLayers, false, "Larger: fewer, broader streaks." },
+        { "wisps_stretch", "Wisps stretch", &s.wisps_stretch, nullptr, 1, 20, Group::HifiSkyLayers, false, "How many times longer than wide." },
+        { "wisps_turn", "Wisps direction (degrees)", &s.wisps_turn, nullptr, 0, 359, Group::HifiSkyLayers, false, "Measured as the sun's." },
+        { "wisps_cover", "Wisps cover (%)", &s.wisps_cover, nullptr, 0, 100, Group::HifiSkyLayers, false, "" },
+        { "wisps_seed", "Wisps shape", &s.wisps_seed, nullptr, 0, 999, Group::HifiSkyLayers, false, "" },
+        { "space", "Space", &s.space, nullptr, 0, 1, Group::HifiSpace, false, "No air: black behind the stars, nebulae, planets and suns (and no clouds)." },
+        { "stars", "Stars (%)", &s.stars, nullptr, 0, 300, Group::HifiSpace, false, "Stars in any sky (the night's own stars come anyway); they fade where the sky is bright. They never twinkle." },
+        { "stars_density", "Star count (%)", &s.stars_density, nullptr, 10, 400, Group::HifiSpace, false, "" },
+        { "galaxy", "Galaxy band (%)", &s.galaxy, nullptr, 0, 300, Group::HifiSpace, false, "A band of faint light and dense stars across the sky." },
+        { "galaxy_yaw", "Galaxy band turn (degrees)", &s.galaxy_yaw, nullptr, 0, 359, Group::HifiSpace, false, "" },
+        { "galaxy_tilt", "Galaxy band tilt (degrees)", &s.galaxy_tilt, nullptr, 0, 90, Group::HifiSpace, false, "0: along the horizon; 90: straight over." },
+        { "galaxy_width", "Galaxy band width (degrees)", &s.galaxy_width, nullptr, 2, 60, Group::HifiSpace, false, "" },
+        { "galaxy_r", "Galaxy colour", &s.galaxy_r, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "galaxy_g", "Galaxy colour G", &s.galaxy_g, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "galaxy_b", "Galaxy colour B", &s.galaxy_b, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "nebula", "Nebula (%)", &s.nebula, nullptr, 0, 300, Group::HifiSpace, false, "Coloured clouds of gas." },
+        { "nebula_r", "Nebula colour", &s.nebula_r, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "nebula_g", "Nebula colour G", &s.nebula_g, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "nebula_b", "Nebula colour B", &s.nebula_b, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "nebula2_r", "Nebula second colour", &s.nebula2_r, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "nebula2_g", "Nebula second colour G", &s.nebula2_g, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "nebula2_b", "Nebula second colour B", &s.nebula2_b, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "nebula_size", "Nebula size (%)", &s.nebula_size, nullptr, 20, 400, Group::HifiSpace, false, "" },
+        { "nebula_seed", "Nebula shape", &s.nebula_seed, nullptr, 0, 999, Group::HifiSpace, false, "" },
+        { "body1", "Planet or moon 1", &s.body1, nullptr, 0, 1, Group::HifiSpace, false, "A planet, moon or second sun in the sky." },
+        { "body1_yaw", "Planet or moon 1: direction (degrees)", &s.body1_yaw, nullptr, 0, 359, Group::HifiSpace, false, "Measured as the sun's." },
+        { "body1_pitch", "Planet or moon 1: height (degrees)", &s.body1_pitch, nullptr, -89, 89, Group::HifiSpace, false, "" },
+        { "body1_size", "Planet or moon 1: size (tenths of a degree)", &s.body1_size, nullptr, 2, 900, Group::HifiSpace, false, "Its radius as seen; the sun is about 2.5." },
+        { "body1_r", "Planet or moon 1: colour", &s.body1_r, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "body1_g", "Planet or moon 1: colour G", &s.body1_g, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "body1_b", "Planet or moon 1: colour B", &s.body1_b, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "body1_lit", "Planet or moon 1: lit by the sun", &s.body1_lit, nullptr, 0, 1, Group::HifiSpace, false, "On: a planet or moon, lit on the sun's side (phases). Off: it shines by itself, like a second sun." },
+        { "body1_surface", "Planet or moon 1: surface", &s.body1_surface, nullptr, 0, 2, Group::HifiSpace, false, "0 smooth, 1 rocky (craters and seas), 2 banded (a gas giant)." },
+        { "body1_glow", "Planet or moon 1: glow (%)", &s.body1_glow, nullptr, 0, 400, Group::HifiSpace, false, "A soft halo round it." },
+        { "body1_rim", "Planet or moon 1: atmosphere (%)", &s.body1_rim, nullptr, 0, 300, Group::HifiSpace, false, "A thin bright rim of air round its edge." },
+        { "body1_rim_r", "Planet or moon 1: atmosphere colour", &s.body1_rim_r, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "body1_rim_g", "Planet or moon 1: atmosphere colour G", &s.body1_rim_g, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "body1_rim_b", "Planet or moon 1: atmosphere colour B", &s.body1_rim_b, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "body1_ring", "Planet or moon 1: rings (%)", &s.body1_ring, nullptr, 0, 100, Group::HifiSpace, false, "" },
+        { "body1_ring_tilt", "Planet or moon 1: rings tilt (degrees)", &s.body1_ring_tilt, nullptr, -89, 89, Group::HifiSpace, false, "" },
+        { "body2", "Planet or moon 2", &s.body2, nullptr, 0, 1, Group::HifiSpace, false, "" },
+        { "body2_yaw", "Planet or moon 2: direction (degrees)", &s.body2_yaw, nullptr, 0, 359, Group::HifiSpace, false, "Measured as the sun's." },
+        { "body2_pitch", "Planet or moon 2: height (degrees)", &s.body2_pitch, nullptr, -89, 89, Group::HifiSpace, false, "" },
+        { "body2_size", "Planet or moon 2: size (tenths of a degree)", &s.body2_size, nullptr, 2, 900, Group::HifiSpace, false, "Its radius as seen; the sun is about 2.5." },
+        { "body2_r", "Planet or moon 2: colour", &s.body2_r, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "body2_g", "Planet or moon 2: colour G", &s.body2_g, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "body2_b", "Planet or moon 2: colour B", &s.body2_b, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "body2_lit", "Planet or moon 2: lit by the sun", &s.body2_lit, nullptr, 0, 1, Group::HifiSpace, false, "On: a planet or moon, lit on the sun's side (phases). Off: it shines by itself, like a second sun." },
+        { "body2_surface", "Planet or moon 2: surface", &s.body2_surface, nullptr, 0, 2, Group::HifiSpace, false, "0 smooth, 1 rocky (craters and seas), 2 banded (a gas giant)." },
+        { "body2_glow", "Planet or moon 2: glow (%)", &s.body2_glow, nullptr, 0, 400, Group::HifiSpace, false, "A soft halo round it." },
+        { "body2_rim", "Planet or moon 2: atmosphere (%)", &s.body2_rim, nullptr, 0, 300, Group::HifiSpace, false, "A thin bright rim of air round its edge." },
+        { "body2_rim_r", "Planet or moon 2: atmosphere colour", &s.body2_rim_r, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "body2_rim_g", "Planet or moon 2: atmosphere colour G", &s.body2_rim_g, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "body2_rim_b", "Planet or moon 2: atmosphere colour B", &s.body2_rim_b, nullptr, 0, 255, Group::HifiSpace, false, "" },
+        { "body2_ring", "Planet or moon 2: rings (%)", &s.body2_ring, nullptr, 0, 100, Group::HifiSpace, false, "" },
+        { "body2_ring_tilt", "Planet or moon 2: rings tilt (degrees)", &s.body2_ring_tilt, nullptr, -89, 89, Group::HifiSpace, false, "" },
         { "hifi_glow_curve", "Sun glow curve (%)", &s.hifi_glow_curve, nullptr, 1, 100, Group::HifiSky, false,
           "How the glow fades (Godot's sun curve). Lower: bright near the sun and gone soon after; higher: an even glow all the way out." },
         { "hifi_sun", "Sun (%)", &s.hifi_sun, nullptr, 0, 1000, Group::HifiSun, false,
@@ -471,6 +567,11 @@ std::vector<int> g_built_in;   // the settings as built in, for "back to built-i
 std::vector<int> g_defaults;        // the defaults as they are now (every setting but the debug views), unsaved or not
 std::vector<int> g_saved_defaults;  // ... as default.txt has them
 std::string g_saved_level;          // the level's file as it was read or last saved ("" = none)
+// The sky's own file (lighting/sky_N.txt, N = the sky the level loads, initSky): the sky's look for every level under it,
+// read after the level's file so a world's levels match. Its settings are left out of the level's file and the defaults.
+int g_sky = -1;                     // the sky the level has (-1: none)
+std::vector<std::string> g_sky_keys; // the settings the sky's file holds (empty: no file)
+std::string g_saved_sky;            // the sky's file as it was read or last saved
 bool g_confirm_discard = false;     // asking before Discard
 PlacedLight g_template;        // the light placement makes
 int g_selected = -1;           // placed light being edited
@@ -528,6 +629,11 @@ void test_switch() {
 }
 std::filesystem::path default_path() { return std::filesystem::path(LIGHTING_DIR) / "default.txt"; }
 std::filesystem::path level_path(int level) { return std::filesystem::path(LIGHTING_DIR) / ("level_" + std::to_string(level) + ".txt"); }
+std::filesystem::path sky_path(int sky) { return std::filesystem::path(LIGHTING_DIR) / ("sky_" + std::to_string(sky) + ".txt"); }
+bool sky_key(const char* key) {
+    for (const std::string& k : g_sky_keys) if (k == key) return true;
+    return false;
+}
 void say(const std::string& text) { g_message = text; g_message_tick = g_tick_count; }
 
 // Key=value lines; "set.<key>" settings, "light.N" placed lights, "override.N" game light changes.
@@ -602,7 +708,7 @@ std::string level_text() {
     out += line;
     if (g_level_own) {
         for (const Setting& t : settings_table()) {
-            if (t.group == Group::Debug || t.global) continue;
+            if (t.group == Group::Debug || t.global || sky_key(t.key)) continue;
             std::snprintf(line, sizeof(line), "set.%s=%d\n", t.key, get(t));
             out += line;
         }
@@ -645,13 +751,99 @@ void sync_defaults() {
     const std::vector<Setting>& table = settings_table();
     if (g_defaults.size() != table.size()) return;
     for (size_t i = 0; i < table.size(); i++) {
-        if (table[i].group == Group::Debug) continue;
+        if (table[i].group == Group::Debug || sky_key(table[i].key)) continue;
         if (!g_level_own || table[i].global) g_defaults[i] = get(table[i]);
     }
 }
 
 bool defaults_unsaved() { return use_files() && g_defaults != g_saved_defaults; }
 bool level_unsaved() { return use_files() && g_level >= 0 && level_text() != g_saved_level; }
+
+// The sky's file as it would be written now ("" when the sky has none).
+std::string sky_text() {
+    std::string out;
+    char line[160];
+    for (const std::string& k : g_sky_keys) {
+        for (const Setting& t : settings_table()) {
+            if (k == t.key) {
+                std::snprintf(line, sizeof(line), "set.%s=%d\n", t.key, get(t));
+                out += line;
+            }
+        }
+    }
+    return out;
+}
+bool sky_unsaved() { return use_files() && g_sky >= 0 && !g_sky_keys.empty() && sky_text() != g_saved_sky; }
+
+void save_sky() {
+    if (!use_files() || g_sky < 0 || g_sky_keys.empty()) return;
+    std::error_code ec;
+    std::filesystem::create_directories(LIGHTING_DIR, ec);
+    if (std::FILE* f = std::fopen(sky_path(g_sky).string().c_str(), "w")) {
+        std::fprintf(f, "# Jet Force Gemini modern lighting: sky %d, for every level under it (lighting tool, F12)\n", g_sky);
+        std::fputs(sky_text().c_str(), f);
+        std::fclose(f);
+    }
+}
+
+// Reads the sky's file over the settings, and which settings it holds.
+void read_sky_file() {
+    g_sky_keys.clear();
+    g_saved_sky.clear();
+    if (!use_files() || g_sky < 0) return;
+    std::FILE* f = std::fopen(sky_path(g_sky).string().c_str(), "r");
+    if (!f) return;
+    char line[512];
+    while (std::fgets(line, sizeof(line), f)) {
+        char* eq = std::strchr(line, '=');
+        if (line[0] == '#' || !eq || std::strncmp(line, "set.", 4) != 0) continue;
+        *eq = 0;
+        for (const Setting& t : settings_table()) {
+            if (std::strcmp(t.key, line + 4) == 0 && !t.global && t.group != Group::Debug) {
+                put(t, std::atoi(eq + 1));
+                if (!sky_key(t.key)) g_sky_keys.push_back(t.key);
+            }
+        }
+    }
+    std::fclose(f);
+    g_saved_sky = sky_text();
+}
+
+// What a new sky file holds: the Sky, Sky layers and Space pages, the sun's place and colour, and the sky light's colour.
+void make_sky_file() {
+    g_sky_keys.clear();
+    static const char* const extra[] = { "sun_yaw", "sun_pitch", "sun_r", "sun_g", "sun_b", "sky_r", "sky_g", "sky_b" };
+    for (const Setting& t : settings_table()) {
+        bool in = (t.group == Group::HifiSky) || (t.group == Group::HifiSkyLayers) || (t.group == Group::HifiSpace);
+        for (const char* k : extra) in = in || (std::strcmp(t.key, k) == 0);
+        if (in && !t.global) g_sky_keys.push_back(t.key);
+    }
+    g_saved_sky.clear(); // unsaved until Save
+}
+
+void help(const char* text);
+
+// The head of the Sky layers and Space pages: which sky this is and its file.
+void draw_sky_file() {
+    if (g_sky < 0) {
+        ImGui::TextDisabled("This level has no sky.");
+        return;
+    }
+    if (!g_sky_keys.empty()) {
+        ImGui::Text("Sky %d: its own file (%s, %d settings), used by every level under this sky.", g_sky,
+                    sky_path(g_sky).filename().string().c_str(), (int)g_sky_keys.size());
+    }
+    else {
+        ImGui::Text("Sky %d has no file of its own: these settings are this level's (or the defaults).", g_sky);
+        if (ImGui::Button("Make a file for this sky")) {
+            make_sky_file();
+            say("Sky " + std::to_string(g_sky) + " has its own settings now: Save writes " + sky_path(g_sky).filename().string() + ".");
+        }
+        help("Its sky settings (Sky, Sky layers, Space, the sun's place and colour, the sky light's colour) then belong to the "
+             "sky, and every level under it gets them.");
+    }
+    ImGui::Separator();
+}
 
 // The defaults from the files: built in, then default.txt (into the settings, then the working copy).
 void load_defaults() {
@@ -674,6 +866,10 @@ void save_all() {
     if (level_unsaved()) {
         save_level();
         g_saved_level = level_text();
+    }
+    if (sky_unsaved()) {
+        save_sky();
+        g_saved_sky = sky_text();
     }
 }
 
@@ -705,6 +901,7 @@ void load_level(int level) {
     }
     read_file(level_path(level), true, false, true);
     if (g_level_own) read_file(level_path(level), true, true, false);
+    read_sky_file();
     g_saved_level = level_text();
 }
 
@@ -820,7 +1017,7 @@ bool colour_edit(const char* label, int* r, int* g, int* b);
 // A colour of the Sky tab: three rows <name>_r, _g, _b of 0-255, the first's label for the picker.
 bool sky_colour_row(const Setting& t, const char* suffix) {
     const size_t n = std::strlen(t.key);
-    return ((t.group == Group::HifiSky) || (t.group == Group::HifiAir)) && (t.hi == 255) && (n > 2) && (std::strcmp(t.key + n - 2, suffix) == 0);
+    return ((t.group == Group::HifiSky) || (t.group == Group::HifiSkyLayers) || (t.group == Group::HifiSpace) || (t.group == Group::HifiAir)) && (t.hi == 255) && (n > 2) && (std::strcmp(t.key + n - 2, suffix) == 0);
 }
 
 void draw_group(Group group) {
@@ -1755,7 +1952,9 @@ void lighting_tool_tick(recomp_context* ctx) {
     }
     test_switch();
     const int level = (int16_t)rd16(ADDR_currentLevel);
-    if (level != g_level) {
+    const int sky = (int16_t)rd16(ADDR_skyObject);
+    if (level != g_level || sky != g_sky) {
+        g_sky = sky; // the sky is set up as the level loads, a moment after its number changes
         load_level(level);
         // Test switch: JFG_LIGHTING_PRESET=<name> applies that preset at every level load (scripted runs).
         static const char* const preset = std::getenv("JFG_LIGHTING_PRESET");
@@ -1953,10 +2152,11 @@ void draw_lighting_tool(recomp_context* ctx) {
         if (!g_message.empty() && g_tick_count - g_message_tick < 60 * 6) ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, 1.0f), "%s", g_message.c_str());
         // Unsaved changes: what they are about, Save, Discard (asks first).
         {
-            const bool defaults = defaults_unsaved(), level = level_unsaved();
-            if (defaults || level) {
+            const bool defaults = defaults_unsaved(), level = level_unsaved(), sky = sky_unsaved();
+            if (defaults || level || sky) {
                 std::string what = level ? "this level" : "";
-                if (defaults) what += level ? " and the defaults" : "the defaults";
+                if (sky) what += what.empty() ? "this sky" : ", this sky";
+                if (defaults) what += what.empty() ? "the defaults" : " and the defaults";
                 ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.25f, 1.0f), "Unsaved changes to %s.", what.c_str());
                 if (defaults && !g_level_own) {
                     ImGui::SameLine();
@@ -2023,6 +2223,8 @@ void draw_lighting_tool(recomp_context* ctx) {
                     if (ImGui::BeginTabItem("Materials")) { draw_group(Group::HifiMaterials); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Sun")) { draw_group(Group::HifiSun); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Sky")) { draw_group(Group::HifiSky); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Sky layers")) { draw_sky_file(); draw_group(Group::HifiSkyLayers); ImGui::EndTabItem(); }
+                    if (ImGui::BeginTabItem("Space")) { draw_sky_file(); draw_group(Group::HifiSpace); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Sun rays")) { draw_group(Group::HifiSunRays); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Grass")) { draw_group(Group::HifiGrass); ImGui::EndTabItem(); }
                     if (ImGui::BeginTabItem("Water")) { draw_group(Group::HifiWater); ImGui::EndTabItem(); }

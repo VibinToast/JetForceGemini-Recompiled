@@ -70,6 +70,7 @@ extern std::atomic<float> rt64_jfg_hifi_lens[5];
 void rt64_jfg_grass_set_textures(const std::vector<uint64_t>& hashes, const std::vector<uint64_t>& always_thick); // lib/rt64
 extern std::atomic<float> rt64_jfg_hifi_sky_params[11];
 extern std::atomic<float> rt64_jfg_hifi_sky_look[28]; // the sky's look (rt64_jfg_light.h skyAir to skyGlow)
+extern std::atomic<float> rt64_jfg_hifi_sky_layers[96]; // the sky's layers (rt64_jfg_light.h skyLayers)
 extern std::atomic<float> rt64_jfg_hifi_clouds, rt64_jfg_hifi_cloud_thickness, rt64_jfg_hifi_wind, rt64_jfg_hifi_wind_dir, rt64_jfg_hifi_cloud_shadows;
 extern std::atomic<float> rt64_jfg_hifi_detail, rt64_jfg_hifi_parallax, rt64_jfg_hifi_occlusion, rt64_jfg_hifi_shine;
 extern std::atomic<float> rt64_jfg_shadows;    // ...
@@ -626,6 +627,57 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
             lin(s.hifi_ground_r), lin(s.hifi_ground_g), lin(s.hifi_ground_b), 0.0f,
             lin(s.hifi_glow_r) * glow, lin(s.hifi_glow_g) * glow, lin(s.hifi_glow_b) * glow, 0.0f };
         for (int i = 0; i < 28; i++) rt64_jfg_hifi_sky_look[i].store(look[i], std::memory_order_relaxed);
+    }
+    {
+        // The sky's layers (Sky layers and Space pages), as rt64_jfg_light.h skyLayers lays them out.
+        auto lin = [](const std::atomic<int>& c) { return std::pow(std::clamp(c.load(), 0, 255) / 255.0f, 2.2f); };
+        auto rad = [](float degrees) { return degrees * 0.017453293f; };
+        auto towards = [&](int yaw, int pitch, float* out) {
+            const float y = rad((float)yaw), p = rad((float)pitch);
+            out[0] = std::cos(p) * std::sin(y);
+            out[1] = std::sin(p);
+            out[2] = std::cos(p) * std::cos(y);
+        };
+        float v[96] = {};
+        auto put4 = [&](int row, float a, float b, float c, float d) { v[row * 4] = a; v[row * 4 + 1] = b; v[row * 4 + 2] = c; v[row * 4 + 3] = d; };
+        put4(0, lin(s.sky_low_r), lin(s.sky_low_g), lin(s.sky_low_b), (s.sky_low_at.load() > 0) ? rad((float)s.sky_low_at.load()) : -1.0f);
+        put4(1, lin(s.sky_high_r), lin(s.sky_high_g), lin(s.sky_high_b), (s.sky_high_at.load() > 0) ? rad((float)s.sky_high_at.load()) : -1.0f);
+        put4(2, lin(s.sea_r), lin(s.sea_g), lin(s.sea_b), s.sea.load() / 100.0f);
+        put4(3, lin(s.sea_shade_r), lin(s.sea_shade_g), lin(s.sea_shade_b), (float)s.sea_height.load());
+        put4(4, (float)std::max(s.sea_size.load(), 1), s.sea_cover.load() / 100.0f, (float)std::max(s.sea_haze.load(), 1), s.sea_bright.load() / 100.0f);
+        put4(5, lin(s.ridge1_r), lin(s.ridge1_g), lin(s.ridge1_b), rad(s.ridge1.load() * 0.1f));
+        put4(6, (float)std::max(s.ridge1_rough.load(), 1), s.ridge1_sharp.load() / 100.0f, s.ridge1_haze.load() / 100.0f, (float)s.ridge1_seed.load());
+        put4(7, lin(s.ridge2_r), lin(s.ridge2_g), lin(s.ridge2_b), rad(s.ridge2.load() * 0.1f));
+        put4(8, (float)std::max(s.ridge2_rough.load(), 1), s.ridge2_sharp.load() / 100.0f, s.ridge2_haze.load() / 100.0f, (float)s.ridge2_seed.load());
+        struct Body {
+            const std::atomic<int> &on, &yaw, &pitch, &size, &r, &g, &b, &glow, &lit, &surface, &ring, &ring_tilt, &rim, &rim_r, &rim_g, &rim_b;
+        };
+        const Body bodies[2] = {
+            { s.body1, s.body1_yaw, s.body1_pitch, s.body1_size, s.body1_r, s.body1_g, s.body1_b, s.body1_glow, s.body1_lit, s.body1_surface, s.body1_ring,
+              s.body1_ring_tilt, s.body1_rim, s.body1_rim_r, s.body1_rim_g, s.body1_rim_b },
+            { s.body2, s.body2_yaw, s.body2_pitch, s.body2_size, s.body2_r, s.body2_g, s.body2_b, s.body2_glow, s.body2_lit, s.body2_surface, s.body2_ring,
+              s.body2_ring_tilt, s.body2_rim, s.body2_rim_r, s.body2_rim_g, s.body2_rim_b },
+        };
+        for (int i = 0; i < 2; i++) {
+            const Body& o = bodies[i];
+            float d[3];
+            towards(o.yaw.load(), o.pitch.load(), d);
+            const int row = 9 + i * 4;
+            put4(row, d[0], d[1], d[2], o.on.load() ? rad(std::max(o.size.load(), 1) * 0.1f) : 0.0f);
+            put4(row + 1, lin(o.r), lin(o.g), lin(o.b), o.glow.load() / 100.0f);
+            put4(row + 2, (float)o.lit.load(), (float)o.surface.load(), o.ring.load() / 100.0f, rad((float)o.ring_tilt.load()));
+            put4(row + 3, lin(o.rim_r), lin(o.rim_g), lin(o.rim_b), o.rim.load() / 100.0f);
+        }
+        put4(17, s.stars.load() / 100.0f, s.stars_density.load() / 100.0f, s.galaxy.load() / 100.0f, (float)s.space.load());
+        float n[3];
+        towards(s.galaxy_yaw.load(), 90 - std::clamp(s.galaxy_tilt.load(), 0, 90), n); // the band's pole: tilt 0 puts the band on the horizon
+        put4(18, n[0], n[1], n[2], rad((float)std::max(s.galaxy_width.load(), 1)));
+        put4(19, lin(s.galaxy_r), lin(s.galaxy_g), lin(s.galaxy_b), s.nebula.load() / 100.0f);
+        put4(20, lin(s.nebula_r), lin(s.nebula_g), lin(s.nebula_b), s.nebula_size.load() / 100.0f);
+        put4(21, lin(s.nebula2_r), lin(s.nebula2_g), lin(s.nebula2_b), (float)s.nebula_seed.load());
+        put4(22, lin(s.wisps_r), lin(s.wisps_g), lin(s.wisps_b), s.wisps.load() / 100.0f);
+        put4(23, 100.0f / std::max(s.wisps_size.load(), 1), (float)std::max(s.wisps_stretch.load(), 1), rad((float)s.wisps_turn.load()), s.wisps_cover.load() / 100.0f + s.wisps_seed.load() * 10.0f);
+        for (int i = 0; i < 96; i++) rt64_jfg_hifi_sky_layers[i].store(v[i], std::memory_order_relaxed);
     }
     {
         hifi_grass_mode(0); // reads the list the first time

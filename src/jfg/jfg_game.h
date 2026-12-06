@@ -84,6 +84,7 @@ constexpr uint32_t ADDR_otherScreen          = 0x800FECB8; // s32*, the buffer v
 constexpr uint32_t ADDR_currentScreen        = 0x800FECB0; // s32*, the buffer the next frame is drawn into
 
 constexpr uint32_t ADDR_levelHeader       = 0x800FB118; // LevelHeader* (levelGetLevel); +0x102 region, +0x103 room
+constexpr uint32_t ADDR_skyObject         = 0x800F2FAC; // s16, the sky dome's object (initSky; -1: none): the sky N in lighting/sky_N.txt
 constexpr uint32_t ADDR_levelCount        = 0x800FB124; // s32, levels in the level table
 constexpr uint32_t ADDR_levelTable        = 0x800FB12C; // 5-byte entries per level (levelGetScreenMode, levelGetBlurEffect)
 constexpr uint32_t ADDR_screenOption      = 0x800A51A8; // u8, the game's screen option: 0 Normal, 1 Widescreen, 2 Hi-res, 3 both
