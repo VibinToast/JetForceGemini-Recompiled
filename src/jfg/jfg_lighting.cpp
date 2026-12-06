@@ -242,6 +242,58 @@ std::vector<float> g_object_lights;     // OBJECT_LIGHT_FLOATS per slot
 struct SteadyAverage { float x, y, z, intensity, radius, rgb[3]; };
 std::unordered_map<uint32_t, SteadyAverage> g_steady;
 
+// Gentle flicker (owner, 2026-12-05: flickering lights flashed, a risk for players with photosensitive epilepsy). The game
+// changes a torch's colour, brightness and size at random every frame; lit per pixel over a whole room, that strobes. As
+// games do for fire: each light follows its changes smoothed (no jumps from frame to frame), and once it has stood a
+// second in one place it never strays further than flicker_limit % from its average over the last second or so. A light
+// that moves (a shot) or has just appeared is taken as it is, apart from the smoothing. A flame's light also jitters
+// around where it settled (up to Wander units, as the shadow code below finds): within that it counts as the same light
+// and its place is smoothed too, so its pool of light doesn't jump about the walls. flicker_limit 100: as the game.
+struct CalmLight { float x, y, z, age; float pos[3]; float fast[5], slow[5], out[5]; };
+std::unordered_map<uint32_t, CalmLight> g_calm;
+static float g_calm_dt = 0.0f; // seconds since the last frame's lights
+
+static void calm_light(uint32_t id, float* p, float* v, int n) {
+    const float limit = std::clamp(lighting_settings().flicker_limit.load(), 0, 100) / 100.0f;
+    if (limit >= 1.0f) return;
+    if (g_calm.size() > 2048) g_calm.clear();
+    const float Wander = 24.0f;
+    auto it = g_calm.find(id);
+    if (it == g_calm.end() || std::fabs(it->second.x - p[0]) + std::fabs(it->second.y - p[1]) + std::fabs(it->second.z - p[2]) > Wander) {
+        CalmLight c{ p[0], p[1], p[2], 0.0f, { p[0], p[1], p[2] } };
+        for (int i = 0; i < n; i++) c.fast[i] = c.slow[i] = c.out[i] = v[i];
+        g_calm.insert_or_assign(id, c);
+        return;
+    }
+    CalmLight& c = it->second;
+    c.age += g_calm_dt;
+    const float fast = 1.0f - std::exp(-g_calm_dt / 0.15f); // takes out what changes more than about once a second
+    const float slow = 1.0f - std::exp(-g_calm_dt / 0.8f);  // the average it may sway around
+    for (int i = 0; i < 3; i++) {
+        c.pos[i] += (p[i] - c.pos[i]) * fast;
+        p[i] = c.pos[i];
+    }
+    for (int i = 0; i < n; i++) {
+        c.fast[i] += (v[i] - c.fast[i]) * fast;
+        c.slow[i] += (v[i] - c.slow[i]) * slow;
+        float out = c.fast[i];
+        if (c.age > 1.0f) {
+            const float band = std::fabs(c.slow[i]) * limit;
+            out = std::clamp(out, c.slow[i] - band, c.slow[i] + band);
+        }
+        v[i] = c.out[i] = out;
+    }
+}
+
+// A game light's colour (0-255) as calm_light last gave it (false: none kept).
+static bool calm_colour(uint32_t id, float* rgb) {
+    if (lighting_settings().flicker_limit.load() >= 100) return false;
+    const auto it = g_calm.find(id);
+    if (it == g_calm.end()) return false;
+    for (int c = 0; c < 3; c++) rgb[c] = it->second.out[c];
+    return true;
+}
+
 static uint32_t be32(uint32_t a) {
     return ((uint32_t)rd8(a) << 24) | ((uint32_t)rd8(a + 1) << 16) | ((uint32_t)rd8(a + 2) << 8) | rd8(a + 3);
 }
@@ -321,6 +373,10 @@ extern "C" void jfg_light_object(uint8_t* rdram_, recomp_context* ctx) {
                 if ((o && o->steady) || lighting_settings().steady_all.load()) {
                     const auto steady = g_steady.find(l);
                     if (steady != g_steady.end()) for (uint32_t c = 0; c < 3; c++) rgb[c] = steady->second.rgb[c] / 255.0f;
+                }
+                else {
+                    float calm[3];
+                    if (calm_colour(l, calm)) for (uint32_t c = 0; c < 3; c++) rgb[c] = calm[c] / 255.0f;
                 }
                 if (o) {
                     const float scale = (o->on && o->radius > 0) ? o->intensity / 100.0f * lighting_flicker(l, o->flicker, o->flicker_speed) : 0.0f;
@@ -532,6 +588,12 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     LightingSettings& s = lighting_settings();
     const bool active = lighting_active(); // off: the game's original look, nothing of ours applied
     const int mode = active ? s.mode.load() : 0;
+    {
+        static auto last = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        g_calm_dt = std::clamp(std::chrono::duration<float>(now - last).count(), 0.0f, 0.1f);
+        last = now;
+    }
     rt64_jfg_pixel_lights.store(mode > 0 ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_debug_world.store(s.debug_world.load() ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_debug_normal.store(s.debug_normal.load() ? 1 : 0, std::memory_order_relaxed);
@@ -737,8 +799,11 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
         if (radius <= 0.0f) continue;
         float colour[3];
         for (uint32_t c = 0; c < 3; c++) colour[c] = rd8(l + TRACK_LIGHT_FULL_COLOUR + c) / 255.0f * level_strength;
-        add(l, rdf(l + TRACK_LIGHT_X), rdf(l + TRACK_LIGHT_X + 4), rdf(l + TRACK_LIGHT_X + 8), radius,
-            rdf(l + TRACK_LIGHT_INNER), colour, true);
+        float pos[3] = { rdf(l + TRACK_LIGHT_X), rdf(l + TRACK_LIGHT_X + 4), rdf(l + TRACK_LIGHT_X + 8) };
+        float calm[5] = { colour[0], colour[1], colour[2], radius, rdf(l + TRACK_LIGHT_INNER) };
+        calm_light(l, pos, calm, 5);
+        for (uint32_t c = 0; c < 3; c++) colour[c] = calm[c];
+        add(l, pos[0], pos[1], pos[2], calm[3], std::min(calm[4], calm[3]), colour, true);
     }
 
     // Mode 2: the object-only lights as well, sized as the game sizes a track light from an object light
@@ -754,7 +819,7 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
         if (!valid_ptr(l) || !(rd8(l + OBJ_LIGHT_TYPE) & 0x40)) continue;
         uint32_t intensity = rd8(l + OBJ_LIGHT_COLOUR + 3);
         float radius = rdf(l + OBJ_LIGHT_RADIUS);
-        const float x = rdf(l + OBJ_LIGHT_POS), y = rdf(l + OBJ_LIGHT_POS + 4), z = rdf(l + OBJ_LIGHT_POS + 8);
+        float x = rdf(l + OBJ_LIGHT_POS), y = rdf(l + OBJ_LIGHT_POS + 4), z = rdf(l + OBJ_LIGHT_POS + 8);
         const LightOverride* own = lighting_override_for(l);
         float rgb[3]; // its colour (0-255), which the game animates for flames
         for (uint32_t c = 0; c < 3; c++) rgb[c] = (float)rd8(l + OBJ_LIGHT_COLOUR + c);
@@ -776,6 +841,17 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
             }
             intensity = (uint32_t)std::lround(a.intensity);
             radius = a.radius;
+        }
+        else {
+            float calm[5] = { rgb[0], rgb[1], rgb[2], (float)intensity, radius };
+            float pos[3] = { x, y, z };
+            calm_light(l, pos, calm, 5);
+            x = pos[0];
+            y = pos[1];
+            z = pos[2];
+            for (uint32_t c = 0; c < 3; c++) rgb[c] = calm[c];
+            intensity = (uint32_t)std::lround(std::max(calm[3], 0.0f));
+            radius = calm[4];
         }
         if (intensity == 0 || radius <= 0.0f) continue;
         float colour[3];

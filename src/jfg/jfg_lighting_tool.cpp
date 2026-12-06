@@ -123,6 +123,10 @@ std::vector<Setting>& settings_table() {
           "The game makes torches, fires and lamps flicker. On: every one of them holds still at its average colour, "
           "brightness and size, as Steady does for one light. Set in the defaults for every level, or in a level's own "
           "settings for that level." },
+        { "flicker_limit", "Flicker limit (%)", &s.flicker_limit, nullptr, 0, 100, Group::Lights, false,
+          "How far a flickering torch, fire or lamp may sway from its average brightness and colour, smoothed so it never "
+          "flashes (the game changes them at random every frame, which per-pixel light turns into strobing: a risk for "
+          "players with photosensitive epilepsy). 0: steady; 100: as the game, unsmoothed." },
         { "light_tint", "Lights keep the surface's colour (%)", &s.light_tint, nullptr, 0, 100, Group::Lights, false,
           "The level's own colours tint the light that falls on them: blue water lit by a white torch stays blue, even with "
           "the level ambient down. 0: lights add their own colour only (the surface's tint goes with the ambient)." },
@@ -297,7 +301,9 @@ std::vector<Setting>& settings_table() {
         { "hifi_fire_flicker", "Flicker (%)", &s.hifi_fire_flicker, nullptr, 0, 200, Group::HifiFire, false,
           "How much the flames pulse with their light, which the game makes flicker." },
         { "hifi_game_sky", "Keep the game's sky", nullptr, &s.hifi_game_sky, 0, 1, Group::HifiSky, false,
-          "This level keeps its painted sky instead of the new one." },
+          "This level keeps its own painted sky, and High Fidelity's sky is made from it: at Sky brightness, with the sun's "
+          "glow and disc on it, and the water's mirror and the horizon blend from it. Its light on the level: the Shadows "
+          "tab's sky colour." },
         { "hifi_clouds", "Cloud cover (%)", &s.hifi_clouds, nullptr, 0, 100, Group::HifiSky, false,
           "0 is clear, about 45 scattered clouds, 100 overcast." },
         { "hifi_cloud_height", "Cloud thickness (units)", &s.hifi_cloud_height, nullptr, 500, 8000, Group::HifiSky, false, "" },
@@ -1631,9 +1637,10 @@ float lighting_flicker(uint32_t seed, int amount, int speed) {
     static const auto start = std::chrono::steady_clock::now();
     const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() * std::max(speed, 1) / 100.0f;
     const float phase = (float)((seed * 2654435761u) >> 8) / (float)(1u << 24) * 6.2831853f;
-    // A flame: a slow sway and quicker flutters, 0 to 1.
-    const float n = 0.5f + 0.22f * std::sin(t * 5.1f + phase) + 0.16f * std::sin(t * 11.7f + phase * 1.7f) +
-                    0.12f * std::sin(t * 23.3f + phase * 2.9f);
+    // A flame: a slow sway and gentler flutters, 0 to 1, none faster than about once a second at the default speed (was up
+    // to 3.7 a second, past the 3 flashes a second photosensitivity guidance allows; 2026-12-05).
+    const float n = 0.5f + 0.24f * std::sin(t * 2.3f + phase) + 0.16f * std::sin(t * 4.1f + phase * 1.7f) +
+                    0.08f * std::sin(t * 6.7f + phase * 2.9f);
     return 1.0f - std::clamp(amount, 0, 100) / 100.0f * std::clamp(n, 0.0f, 1.0f);
 }
 

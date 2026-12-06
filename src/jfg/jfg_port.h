@@ -346,6 +346,7 @@ struct LightingSettings {
     std::atomic<bool> emission_maps{ true }; // emission maps (materials/<hash>_e.png) on: their glow and their lights
     std::atomic<int> off_glow{ 100 };        // % of a switched-off level light's painted glow taken away
     std::atomic<bool> steady_all{ false };   // every torch and lamp Steady (the game's flicker off), as each light's Steady
+    std::atomic<int> flicker_limit{ 20 };    // % a torch or lamp may sway from its average, smoothed (photosensitivity); 100: as the game
     std::atomic<int> glow{ 100 };            // % emission maps (materials/<hash>_e.png)
     std::atomic<bool> emission_lights{ true }; // lights placed where the level's emission-mapped textures are
     std::atomic<int> emission_light{ 100 };  // % their brightness
