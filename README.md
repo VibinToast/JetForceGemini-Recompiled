@@ -53,7 +53,7 @@ A first look at modern lighting for the next release.</td>
 - Profiles: the original game or a modern setup in one click.
 - Full controller support in the menus, launcher and tools; rebindable controls and Rumble Pak.
 - Skip cutscenes, gore options and a weapons editor.
-- F10 tools: cheats, level warp and an items editor. Fly camera for screenshots (F7).
+- F10 tools: cheats, level warp and an items editor. Fly camera for screenshots (F8).
 
 ## Modding
 
@@ -104,7 +104,8 @@ close the settings menu.
 | F10 | Tools toolbar (Alt switches between the toolbar and the game) |
 | F9 | Debug window |
 | F5 / F6 | Back to the title screen / next texture pack |
-| F7 | Fly camera |
+| F7 | High Fidelity on / off (Graphics > Experimental; from the next start if the game started without it) |
+| F8 | Fly camera |
 | F11 / Alt+Enter | Fullscreen |
 
 ## Build from source and run

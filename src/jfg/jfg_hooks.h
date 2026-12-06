@@ -150,7 +150,7 @@ int jfg_launch_ready(bool* skip_launcher);                             // jfg_la
 void jfg_settings_menu_open(int open);                                 // jfg_camera.cpp, every UI frame
 void jfg_tools_ui_frame(void);                                         // jfg_ui_tools.cpp, every UI frame (F10's tools)
 // src/debug_ui/backend.cpp
-void jfg_tools_key(int scancode, int down, int repeat);                // jfg_ui_tools.cpp, F10, Alt, End, F8 (SDL event filter)
+void jfg_tools_key(int scancode, int down, int repeat);                // jfg_ui_tools.cpp, F10, Alt, End, Page Down (SDL event filter)
 // jfg_mods.cpp (jfg_register_mod_exports)
 void jfg_register_asset_mods(void);                                    // jfg_assets.cpp: the jfg_assets.json content type
 // jfg_diagnostics.cpp (mmAlloc's wrapper)

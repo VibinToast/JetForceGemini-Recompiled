@@ -26,6 +26,7 @@
 #include "jfg_hooks.h"
 #include "jfg_options.h"
 #include "jfg_port.h"
+#include "jfg_rt64.h"
 #include "jfg_update_check.h"
 
 void jfg_note_code_mods(); // jfg_mods.cpp
@@ -220,6 +221,8 @@ extern "C" void jfg_debug_frame(uint8_t* rdram, recomp_context* ctx) {
     const bool hint_active = !hint_done && hint_t >= HINT_DELAY;
     const float pack_toast_t = std::chrono::duration<float>(std::chrono::steady_clock::now() - g_pack_toast).count();
     const bool pack_toast = g_pack_toast.time_since_epoch().count() != 0 && pack_toast_t < 3.0f;
+    const float hifi_toast_t = std::chrono::duration<float>(std::chrono::steady_clock::now() - g_hifi_toast).count();
+    const bool hifi_toast = g_hifi_toast.time_since_epoch().count() != 0 && hifi_toast_t < 3.0f;
     const float save_toast_t = std::chrono::duration<float>(std::chrono::steady_clock::now() - g_save_toast).count();
     const bool save_toast = g.save_notification && g_save_toast.time_since_epoch().count() != 0 && save_toast_t < 2.5f;
     // A newer release (src/jfg/jfg_update_check.cpp): shown once per run in the game too, for players who skip the
@@ -240,7 +243,7 @@ extern "C" void jfg_debug_frame(uint8_t* rdram, recomp_context* ctx) {
     float script_alpha = 0.0f;
     const bool script_toast = lua_overlay_text(script_text, script_alpha);
     const bool debug_display = debug_display_on();
-    dino::debug_ui::backend::set_overlay(hint_active || g.show_fps || g.show_level || g.show_pack || debug_display || pack_toast || save_toast || update_toast || script_toast);
+    dino::debug_ui::backend::set_overlay(hint_active || g.show_fps || g.show_level || g.show_pack || debug_display || pack_toast || hifi_toast || save_toast || update_toast || script_toast);
 
     dino::debug_ui::ui_frame_begin();
     if (hint_active && dino::debug_ui::backend::in_ui_frame()) {
@@ -287,6 +290,23 @@ extern "C" void jfg_debug_frame(uint8_t* rdram, recomp_context* ctx) {
         const ImVec2 extent = font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text.c_str());
         const ImVec2 pos(size.x * 0.5f - extent.x * 0.5f, size.y * 0.06f + toolbar_offset());
         const float alpha = pack_toast_t > 2.5f ? (3.0f - pack_toast_t) / 0.5f : 1.0f;
+        const float pad = font_size * 0.4f;
+        ImDrawList* dl = ImGui::GetForegroundDrawList();
+        dl->AddRectFilled(ImVec2(pos.x - pad, pos.y - pad * 0.5f), ImVec2(pos.x + extent.x + pad, pos.y + extent.y + pad * 0.5f),
+            ImGui::GetColorU32(ImVec4(0.0f, 0.0f, 0.0f, 0.6f * alpha)), pad * 0.5f);
+        dl->AddText(font, font_size, pos, ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, alpha)), text.c_str());
+    }
+    if (hifi_toast && !pack_toast && dino::debug_ui::backend::in_ui_frame()) {
+        // F7: High Fidelity on or off, where F6's note goes. Switched on in a game started without it, it shows from the
+        // next start (the renderer picks its float targets as it starts).
+        const bool on = hifi_wanted();
+        const std::string text = !on ? "High Fidelity: off" : (rt64_jfg_float_target.load() != 0 ? "High Fidelity: on" : "High Fidelity: on from the next start");
+        const ImVec2 size = ImGui::GetIO().DisplaySize;
+        ImFont* font = ImGui::GetFont();
+        const float font_size = std::max(18.0f, size.y / 32.0f);
+        const ImVec2 extent = font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text.c_str());
+        const ImVec2 pos(size.x * 0.5f - extent.x * 0.5f, size.y * 0.06f + toolbar_offset());
+        const float alpha = hifi_toast_t > 2.5f ? (3.0f - hifi_toast_t) / 0.5f : 1.0f;
         const float pad = font_size * 0.4f;
         ImDrawList* dl = ImGui::GetForegroundDrawList();
         dl->AddRectFilled(ImVec2(pos.x - pad, pos.y - pad * 0.5f), ImVec2(pos.x + extent.x + pad, pos.y + extent.y + pad * 0.5f),
@@ -391,7 +411,26 @@ extern "C" void jfg_debug_frame(uint8_t* rdram, recomp_context* ctx) {
         if (dino::debug_ui::backend::take_reset_request()) { pending = true; wait_ticks = 0; }
         load_texture_pack_choice();
         if (dino::debug_ui::backend::take_next_pack_request()) next_texture_pack();
-        if (dino::debug_ui::backend::take_fly_request()) g_fly_toggle_request = true; // F7: fly camera
+        if (dino::debug_ui::backend::take_fly_request()) g_fly_toggle_request = true; // F8: fly camera
+        if (dino::debug_ui::backend::take_hifi_request()) toggle_hifi(); // F7: High Fidelity
+        {
+            // Test switch: JFG_DEBUG_HIFI_TOGGLE=<seconds>[,<seconds>...] after the first tick, as F7 (no key presses in tests).
+            static const char* const env = std::getenv("JFG_DEBUG_HIFI_TOGGLE");
+            static const auto start = std::chrono::steady_clock::now();
+            static size_t next = 0;
+            if (env != nullptr) {
+                std::vector<float> times;
+                for (const char* c = env; *c; ) {
+                    times.push_back((float)std::atof(c));
+                    while (*c && *c != ',') c++;
+                    if (*c == ',') c++;
+                }
+                if (next < times.size() && std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() >= times[next]) {
+                    next++;
+                    toggle_hifi();
+                }
+            }
+        }
         const int mode = (int)rd32(ADDR_mainGameMode);
         if (pending && !g.skipping && (mode == 0 || mode == 1)) {
             if (rd8(ADDR_pauseMode) != 0) {

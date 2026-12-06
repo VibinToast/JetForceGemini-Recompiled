@@ -59,7 +59,7 @@ void update_dump_folder();                        // texture dumping, "One folde
 // --- jfg_frame_rate.cpp ------------------------------------------------------------------------------------------
 extern std::atomic<float> g_fps;        // game frames per second, for the "Show FPS" option
 extern std::atomic<float> g_screen_fps; // frames the renderer presented per second
-void frame_step_key(bool step);         // End (freeze, unfreeze) or F8 (one frame) for frame step
+void frame_step_key(bool step);         // End (freeze, unfreeze) or Page Down (one frame) for frame step
 int game_frame_rate();                  // the "Frame rate" this run uses (taken at the game's first ask; game side)
 int running_frame_rate();               // the same, or the option while the game has not asked yet (any thread)
 bool frame_rate_needs_restart();        // the option was changed while the game runs: it applies after a restart
@@ -152,7 +152,7 @@ void jfg_camera_controls(recomp_context* ctx); // game thread, right after joyRe
 // The fields are PlayerData in jfg_fields.h.
 
 // --- jfg_camera.cpp ----------------------------------------------------------------------------------------------
-// Fly camera (F7 / F10 > Tools): a free camera for screenshots. While it is on, the sticks / WASD and the mouse fly
+// Fly camera (F8 / F10 > Tools): a free camera for screenshots. While it is on, the sticks / WASD and the mouse fly
 // it, the player character gets no input, and (option) the world stands still. See fly_camera_tick().
 struct FlyCamera {
     bool active = false;
@@ -162,7 +162,7 @@ struct FlyCamera {
     float pitch = 0;            // positive looks down (the game's camera pitch)
 };
 extern FlyCamera g_fly;
-extern std::atomic<bool> g_fly_toggle_request; // F10 > Tools > Fly Camera, F7 (UI thread)
+extern std::atomic<bool> g_fly_toggle_request; // F10 > Tools > Fly Camera, F8 (UI thread)
 bool fly_camera_tick(recomp_context* ctx);   // true while the fly camera owns this tick's input
 void jfg_camera_restore();                   // start of the tick: the game gets its own camera back
 bool menu_paused();                          // "Pause in the Settings Menu" has the game stopped (jfg_freeze_world)
@@ -491,7 +491,10 @@ const LightOverride* lighting_override_for(uint32_t light); // a game light's ch
 float lighting_flicker(uint32_t seed, int amount, int speed);        // 1 = full, down to 1 - amount
 int lighting_pulse_light();                    // the placed light the tool pulses to show it (-1 = none)
 bool lighting_active();                        // the player's "Modern Lighting" option allows it
-bool hifi_active();                            // the "High Fidelity" option, or JFG_HIFI
+bool hifi_active();                            // the "High Fidelity" option, or JFG_HIFI, or F7 this session
+bool hifi_wanted();                            // ... wanted, drawn or not (F7 in a game started without it)
+void toggle_hifi();                            // F7: High Fidelity on / off, saved (jfg_lighting_tool.cpp)
+extern std::chrono::steady_clock::time_point g_hifi_toast; // when F7 last switched it (on-screen note)
 bool ray_tracing_active();                     // ... and the "Ray Tracing" option (every ray-traced feature)
 int hifi_quality();                            // the "High Fidelity Quality" option (0 Low - 3 Ultra), or JFG_HIFI_QUALITY
 void lighting_tool_tick(recomp_context* ctx);  // game thread, every tick

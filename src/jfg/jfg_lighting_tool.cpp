@@ -34,6 +34,7 @@
 #include "jfg_game.h"
 #include "jfg_options.h"
 #include "jfg_port.h"
+#include "jfg_rt64.h"
 
 extern std::atomic<int> rt64_jfg_material_files;  // lib/rt64 src/render/rt64_framebuffer_renderer.cpp
 extern std::atomic<int> rt64_jfg_material_loaded;  // ...
@@ -1587,7 +1588,7 @@ void draw_picked_texture() {
         draw_texture_preview(hash);
     }
     if (ImGui::Button(g_fly.active ? "Fly camera: ON" : "Fly camera: off")) g_fly_toggle_request = true;
-    help("Fly anywhere to aim at textures (F7; WASD / left stick to fly, mouse / right stick to look). Alt gives the "
+    help("Fly anywhere to aim at textures (F8; WASD / left stick to fly, mouse / right stick to look). Alt gives the "
          "mouse back to the tool for its buttons.");
     ImGui::SameLine();
     if (ImGui::Button("Rescan material maps")) {
@@ -1862,9 +1863,33 @@ bool lighting_active() {
 // The same for ray tracing: JFG_RAY_TRACING=1 / 0 for this session.
 int g_forced_ray_tracing = -1;
 
-bool hifi_active() {
+// F7 sets it for the rest of the session, over JFG_HIFI (-1: not pressed yet).
+static std::atomic<int> g_hifi_key{ -1 };
+std::chrono::steady_clock::time_point g_hifi_toast;
+
+// What the player wants: F7 this session, else JFG_HIFI, else the option.
+bool hifi_wanted() {
     static const char* const env = std::getenv("JFG_HIFI");
+    const int key = g_hifi_key.load(std::memory_order_relaxed);
+    if (key >= 0) return key != 0;
     return env != nullptr ? std::atoi(env) != 0 : g.high_fidelity;
+}
+
+// What is drawn: only with the float targets the renderer picked as it started. Switched on (F7, the menu) in a game
+// started without it, the game's own fog, rain and splashes stay, as nothing would draw High Fidelity's in their place.
+bool hifi_active() {
+    return hifi_wanted() && (rt64_jfg_float_target.load(std::memory_order_relaxed) != 0);
+}
+
+// F7 (or JFG_DEBUG_HIFI_TOGGLE): High Fidelity on or off, saved as the Graphics option is. Switched on in a game started
+// without it, it shows from the next start.
+void toggle_hifi() {
+    const bool on = !hifi_wanted();
+    g_hifi_key.store(on ? 1 : 0, std::memory_order_relaxed);
+    g.high_fidelity = on;
+    save_options();
+    g_hifi_toast = std::chrono::steady_clock::now();
+    std::fprintf(stderr, "[jfg] High Fidelity %s (F7)%s\n", on ? "on" : "off", (on && rt64_jfg_float_target.load() == 0) ? ", from the next start" : "");
 }
 
 int hifi_quality() {

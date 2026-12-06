@@ -1,5 +1,5 @@
 // Jet Force Gemini port: the camera - the dual-stick camera swung round the character, the over-the-shoulder aiming
-// view, the boss-fight camera turn and the fly camera (F7). What moves it (sticks, mouse) is in jfg_controls.cpp.
+// view, the boss-fight camera turn and the fly camera (F8). What moves it (sticks, mouse) is in jfg_controls.cpp.
 #include <algorithm>
 #include <atomic>
 #include <chrono>

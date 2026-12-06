@@ -315,8 +315,8 @@ void draw_options() {
             changed |= ImGui::Checkbox("Faster pause menu", &g.fast_pause);
             if (DIVE_SPEED_OPTION) changed |= options_slider("Vela's dive speed %", &g.dive_speed, 50, 400);
 
-            options_section("Fly camera (F7)");
-            if (ImGui::Button(g_fly.active ? "Stop flying (F7)" : "Fly camera (F7)")) g_fly_toggle_request = true;
+            options_section("Fly camera (F8)");
+            if (ImGui::Button(g_fly.active ? "Stop flying (F8)" : "Fly camera (F8)")) g_fly_toggle_request = true;
             changed |= options_slider("Fly speed %", &g.fly_speed, 10, 1000);
             changed |= ImGui::Checkbox("Freeze the game while flying", &g.fly_freeze);
             changed |= ImGui::Checkbox("Hide the HUD while flying", &g.fly_hide_hud);

@@ -23,9 +23,9 @@ GENERAL = [
     ("bool", "show_level", "Show Level", None, "The level number and name in the top right corner."),
     ("bool", "show_pack", "Show Texture Pack", None, "The texture pack in use in the top right corner."),
     ("bool", "save_notification", "Show Save Notification", None, "\"Game saved\" shows briefly in the bottom right corner after an auto save."),
-    ("group", None, "Fly Camera (F7)", None, None),
+    ("group", None, "Fly Camera (F8)", None, None),
     ("range", "fly_speed", "Fly Speed", (10, 1000, "%"),
-     "F7 (or F10 > Tools) flies a free camera for screenshots: WASD / left stick move where it looks, mouse / right stick look, Space / A up, Ctrl / B down, holding fire flies faster. F7 again ends it."),
+     "F8 (or F10 > Tools) flies a free camera for screenshots: WASD / left stick move where it looks, mouse / right stick look, Space / A up, Ctrl / B down, holding fire flies faster. F8 again ends it."),
     ("bool", "fly_freeze", "Freeze While Flying", None, "The game stands still while the fly camera is on (enemies, effects and the level stop as when paused)."),
     ("bool", "fly_hide_hud", "Hide HUD While Flying", None, "The health meter and the rest of the HUD are hidden while the fly camera is on."),
     ("group", None, "Launcher", None, None),
@@ -41,7 +41,7 @@ GENERAL = [
     # It is not saved (UI_ONLY_KEYS): they are hidden again at each start.
     ("group", None, "Advanced Options", None, None),
     ("bool", "show_advanced", "Show Advanced Options", None,
-     "Shows settings most players can leave as they are, each on its own tab: Game Frame Rate (Graphics, 60 is experimental), the fly camera (F7, above) and the aiming view's sliders (Controls, under Over-the-Shoulder Aiming)."),
+     "Shows settings most players can leave as they are, each on its own tab: Game Frame Rate (Graphics, 60 is experimental), the fly camera (F8, above) and the aiming view's sliders (Controls, under Over-the-Shoulder Aiming)."),
 ]
 
 GAMEPLAY = [
@@ -178,7 +178,7 @@ CONTROLS_DESC = "\n".join(
 # Groups shown only while a data expression is false, with their options (a wrapper with data-if; Up/Down go past them
 # while hidden, as past locked rows).
 # The groups and single options for experts, hidden until Show Advanced Options (General) is on.
-ADVANCED_GROUPS = ("Fly Camera (F7)",)
+ADVANCED_GROUPS = ("Fly Camera (F8)",)
 ADVANCED_KEYS = ("frame_rate", "aim_drag_margin", "aim_drag_return", "aim_offset_x", "aim_offset_y", "aim_offset_z")
 GROUP_HIDDEN_BY = {"Mouse & Keyboard": "mk_hidden", **{g: "advanced_hidden" for g in ADVANCED_GROUPS}}
 # Rows bound to the tab's own data model (ui_config.cpp) instead of a saved option: left out of the option key lists.

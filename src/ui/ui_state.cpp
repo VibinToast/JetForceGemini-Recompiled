@@ -970,7 +970,7 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
             case SDL_EventType::SDL_KEYDOWN:
                 non_mouse_interacted = true;
                 kb_interacted = true;
-                if (cur_event.key.keysym.scancode == SDL_Scancode::SDL_SCANCODE_F8) {
+                if (cur_event.key.keysym.scancode == SDL_Scancode::SDL_SCANCODE_F8 && (cur_event.key.keysym.mod & KMOD_CTRL)) { // JFG PORT: F8 alone is the fly camera
                     // TODO: debug mode toggle
                         Rml::Debugger::SetVisible(!Rml::Debugger::IsVisible());
                     //}

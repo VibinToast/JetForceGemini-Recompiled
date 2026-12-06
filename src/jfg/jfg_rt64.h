@@ -36,6 +36,7 @@ extern std::atomic<float> rt64_jfg_fog_density;
 extern std::atomic<uint32_t> rt64_jfg_fog_color;
 extern std::atomic<int> rt64_jfg_vignette;
 extern std::atomic<int> rt64_jfg_float_wanted; // High Fidelity, read once when the renderer starts
+extern std::atomic<int> rt64_jfg_float_target; // ... what it took (1: float targets, so High Fidelity can show)
 extern std::atomic<int> rt64_jfg_hdr_wanted;   // HDR output, read once when the renderer starts
 extern std::atomic<int> rt64_jfg_hdr_active;   // ... and whether the display took it (scRGB)
 extern std::atomic<float> rt64_jfg_hdr_paper_white; // nits, every frame

@@ -1008,7 +1008,7 @@ void build() {
     button(tools, "Items...", []() { close_menus(); open_window(t.items, true); });
     button(tools, "Weapons...", []() { close_menus(); open_window(t.weapons, true); });
     button(tools, "Move Hero...", []() { close_menus(); open_window(t.move, true); });
-    add_field(tools, ToolField{ ToolField::Toggle, "Fly camera (F7)", 0, 1, 1, 1,
+    add_field(tools, ToolField{ ToolField::Toggle, "Fly camera (F8)", 0, 1, 1, 1,
         [](recomp_context*) { return g_fly.active ? 1 : 0; }, [](recomp_context*, int) { g_fly_toggle_request = true; } }, GROUP_BAR);
     auto saved_flag = [](const char* label, bool* option) {
         return ToolField{ ToolField::Toggle, label, 0, 1, 1, 1,
@@ -1025,7 +1025,7 @@ void build() {
     ui::Element* game = add_menu("Game");
     button(game, "Back to the title screen (F5)", []() { run_on_game([](recomp_context*) { g_reset_pending = true; }); close_menus_to_bar(); });
     text(game, "Settings: Select (controller) or Esc.   F9: the debug window.   F10: these tools.\n"
-               "F7: fly camera.   F5: title screen.   F6: next texture pack.\n"
+               "F5: title screen.   F6: next texture pack.   F7: High Fidelity on / off.   F8: fly camera.\n"
                "Alt or a click outside the bar and its windows: play with the mouse and keyboard; Alt again: back to the tools.",
          FONT_SMALL, TEXT_DIM);
     note_buttons_of(nullptr);
@@ -1124,7 +1124,7 @@ void tools_game_tick(recomp_context* ctx) {
 
 } // namespace jfg
 
-// F10, Alt, and End and F8 for frame step (jfg_frame_rate.cpp), from the SDL event filter (src/debug_ui/backend.cpp; any thread). Alt counts when it is pressed and
+// F10, Alt, and End and Page Down for frame step (jfg_frame_rate.cpp), from the SDL event filter (src/debug_ui/backend.cpp; any thread). Alt counts when it is pressed and
 // released with no other key in between, like a Windows menu bar.
 extern "C" void jfg_tools_key(int scancode, int down, int repeat) {
     static bool alt_alone = false;
@@ -1134,7 +1134,7 @@ extern "C" void jfg_tools_key(int scancode, int down, int repeat) {
         if (scancode == SDL_SCANCODE_F10) jfg::g_toggle_request = true;
         if (scancode == SDL_SCANCODE_END) jfg::frame_step_key(false);
     }
-    if (down && scancode == SDL_SCANCODE_F8) jfg::frame_step_key(true); // repeats while held
+    if (down && scancode == SDL_SCANCODE_PAGEDOWN) jfg::frame_step_key(true); // repeats while held
     else if (!down && alt) {
         if (alt_alone) jfg::g_alt_request = true;
         alt_alone = false;

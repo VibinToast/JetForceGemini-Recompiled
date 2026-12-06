@@ -66,7 +66,9 @@ static bool b_overlay = false;
 static std::atomic<bool> b_reset_requested{ false };
 // JFG PORT: F6 switches to the next texture pack (taken by take_next_pack_request()).
 static std::atomic<bool> b_next_pack_requested{ false };
-// JFG PORT: F7 switches the fly camera on / off (taken by take_fly_request()).
+// JFG PORT: F7 switches High Fidelity on / off (taken by take_hifi_request()).
+static std::atomic<bool> b_hifi_requested{ false };
+// JFG PORT: F8 switches the fly camera on / off (taken by take_fly_request()).
 static std::atomic<bool> b_fly_requested{ false };
 
 static ImGuiContext *prev_ctx;
@@ -133,6 +135,7 @@ void set_overlay(bool enabled) { b_overlay = enabled; }
 bool take_reset_request() { return b_reset_requested.exchange(false); }
 bool take_next_pack_request() { return b_next_pack_requested.exchange(false); }
 bool take_fly_request() { return b_fly_requested.exchange(false); }
+bool take_hifi_request() { return b_hifi_requested.exchange(false); }
 
 // JFG PORT: F9 (or `) opens / closes the debug window. F10's tools are RmlUi (src/jfg/jfg_ui_tools.cpp, jfg_tools_key).
 static void handle_toggle_key(const SDL_Event& event) {
@@ -236,6 +239,9 @@ static int sdl_event_filter(void *userdata, SDL_Event *event) {
         b_next_pack_requested = true;
     }
     if (event->type == SDL_KEYDOWN && event->key.keysym.scancode == SDL_Scancode::SDL_SCANCODE_F7 && !event->key.repeat) {
+        b_hifi_requested = true;
+    }
+    if (event->type == SDL_KEYDOWN && event->key.keysym.scancode == SDL_Scancode::SDL_SCANCODE_F8 && !event->key.repeat) {
         b_fly_requested = true;
     }
     // JFG PORT: Alt pressed and released with no other key between, while the lighting tool is open: the mouse and

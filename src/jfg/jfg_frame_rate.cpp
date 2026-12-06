@@ -547,7 +547,7 @@ extern "C" void jfg_squad_draw_end(uint8_t* rdram) {
 // --- Frame step and slow motion (testing) ---------------------------------------------------------------------------
 // For looking at motion one frame at a time. The game thread is held at the entry of viFrameSync, after a tick has
 // built its frame and before it is swapped in, so every tick runs exactly as it would (the 60 fps squad cadence
-// included) and only the time between ticks changes. End freezes and unfreezes, F8 runs one more tick while
+// included) and only the time between ticks changes. End freezes and unfreezes, Page Down runs one more tick while
 // frozen (held down: steps at the key repeat rate). The picture on screen is the frame before the one held, so each
 // step shows the next frame in order.
 // Tests (no key presses): JFG_DEBUG_STEP=<file> freezes once the file holds a number and runs as many ticks as that
@@ -560,13 +560,13 @@ std::atomic<bool> g_step_frozen{ false };
 std::atomic<int> g_step_requests{ 0 };
 }
 
-// From the SDL event filter (jfg_tools_key, any thread): End pressed (step = false), or F8 (step = true).
+// From the SDL event filter (jfg_tools_key, any thread): End pressed (step = false), or Page Down (step = true).
 void frame_step_key(bool step) {
     if (!step) {
         const bool frozen = !g_step_frozen.load();
         g_step_requests.store(0);
         g_step_frozen.store(frozen);
-        std::fprintf(stderr, "[jfg] frame step %s (F8: one frame)\n", frozen ? "on" : "off");
+        std::fprintf(stderr, "[jfg] frame step %s (Page Down: one frame)\n", frozen ? "on" : "off");
     }
     else if (g_step_frozen.load()) {
         if (g_step_requests.load() < 2) g_step_requests.fetch_add(1);
