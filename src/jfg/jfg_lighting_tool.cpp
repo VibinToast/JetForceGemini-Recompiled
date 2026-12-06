@@ -249,6 +249,12 @@ std::vector<Setting>& settings_table() {
           "How much more the air shines looking towards the sun than away from it." },
         { "hifi_air_reach", "Reach (units)", &s.hifi_air_reach, nullptr, 500, 15000, Group::HifiAir, false,
           "How far the air is worked out from the camera. Further covers more, with coarser shafts." },
+        { "hifi_horizon_blend", "Horizon blend (%)", &s.hifi_horizon_blend, nullptr, 0, 100, Group::HifiAir, false,
+          "Far off, land and sea fade into the sky just over them, so they meet it without a hard line. 0: off." },
+        { "hifi_horizon_start", "Blend starts at (units)", &s.hifi_horizon_start, nullptr, 0, 30000, Group::HifiAir, false,
+          "How far from the camera the fading begins." },
+        { "hifi_horizon_full", "Fully blended at (units)", &s.hifi_horizon_full, nullptr, 100, 60000, Group::HifiAir, false,
+          "How far away it reaches the strength above." },
         { "hifi_rain", "Weather", nullptr, &s.hifi_rain, 0, 1, Group::HifiWeather, false,
           "The game's rain drawn anew (streaks that catch the light, rings on water), everything it reaches getting wet and drying "
           "afterwards, and lightning that lights the level. Off: the game's own rain only." },
