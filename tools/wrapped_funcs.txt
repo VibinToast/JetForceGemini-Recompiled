@@ -28,7 +28,7 @@ mempool_init
 bloodSpurtUpdateAll
 
 # High Fidelity water: characters' ripples disturb its surface and their sprites aren't drawn over it, and the view from
-# under it is its own (jfg_hifi_water.cpp)
+# under it is its own, and the game's mirrored copy under reflective floors is left out (jfg_hifi_water.cpp)
 wakeUpdateRipple
 wakeDrawRipple
 func_800127A4_133A4
@@ -36,6 +36,7 @@ func_80060434_61034
 splashInit
 dropletAdd
 partUpdateTriggers
+realReflectPrint
 
 # Calls between overlays from code a mod hook regenerated (jfg_mods.cpp)
 TrapDanglingJump

@@ -349,6 +349,15 @@ JFG_WRAP(func_800127A4_133A4) {
     func_800127A4_133A4_orig(rdram, ctx);
 }
 
+// realReflectPrint(dl, mtx, vtx) (overlay 137): the game's reflective floors (level 92's pool at the landing pad and the
+// like) are a see-through sheet over a mirrored copy of what stands on them, drawn by this. High Fidelity takes the sheet
+// for water and mirrors the scene itself, so the copy only showed through its water as a second, upside-down scene.
+JFG_WRAP(realReflectPrint) {
+    jfg::g_rdram = rdram;
+    if (jfg::water_is_hifi()) return;
+    realReflectPrint_orig(rdram, ctx);
+}
+
 JFG_WRAP(wakeDrawRipple) {
     jfg::g_rdram = rdram;
     if (jfg::water_shows_rings()) return; // the water shows them itself
