@@ -389,7 +389,7 @@ struct LightingSettings {
     std::atomic<int> hifi_water_refract{ 100 }, hifi_water_reflect{ 100 }, hifi_water_foam{ 100 }, hifi_water_caustics{ 100 }, hifi_water_glints{ 100 };
     std::atomic<int> hifi_water_rings{ 100 }; // rings from characters in it, in place of the game's ripple sprites (0 = those)
     std::atomic<bool> hifi_fire{ true };     // ... fire: glowing flames with soft edges, embers, smoke and heat haze
-    std::atomic<int> hifi_fire_glow{ 100 }, hifi_fire_motion{ 100 }, hifi_fire_soft{ 100 }, hifi_fire_embers{ 100 }, hifi_fire_smoke{ 100 }, hifi_fire_haze{ 100 }, hifi_fire_flicker{ 100 };
+    std::atomic<int> hifi_fire_glow{ 100 }, hifi_fire_motion{ 100 }, hifi_fire_soft{ 100 }, hifi_fire_embers{ 100 }, hifi_fire_smoke{ 100 }, hifi_fire_haze{ 100 }, hifi_fire_flicker{ 100 }, hifi_fire_flicker_speed{ 100 };
     std::atomic<bool> hifi_air{ true };      // ... air: fog lit by the sun (shafts), thinning with height, from the level's own fog
     std::atomic<int> hifi_air_amount{ 100 }, hifi_air_height{ 350 }, hifi_air_shafts{ 100 }, hifi_air_lean{ 55 }, hifi_air_reach{ 4000 };
     std::atomic<int> hifi_horizon_blend{ 70 }, hifi_horizon_start{ 2000 }, hifi_horizon_full{ 10000 }; // far land and sea fade into the sky over them

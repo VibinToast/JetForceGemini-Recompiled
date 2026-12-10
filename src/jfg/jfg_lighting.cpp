@@ -61,6 +61,7 @@ extern std::atomic<int> rt64_jfg_hifi_sky_on;
 extern std::atomic<float> rt64_jfg_hifi_grass[9];
 extern std::atomic<float> rt64_jfg_hifi_water[14];
 extern std::atomic<float> rt64_jfg_hifi_fire[8];
+extern std::atomic<float> rt64_jfg_hifi_fire_speed;
 extern std::atomic<float> rt64_jfg_hifi_air[7];
 extern std::atomic<float> rt64_jfg_hifi_horizon[3];
 extern std::atomic<float> rt64_jfg_hifi_air_own[5];
@@ -738,6 +739,7 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
             s.hifi_fire_glow.load() / 100.0f, s.hifi_fire_motion.load() / 100.0f, s.hifi_fire_soft.load() / 100.0f, s.hifi_fire_embers.load() / 100.0f,
             s.hifi_fire_smoke.load() / 100.0f, (hifi_quality() == 0) ? 0.0f : s.hifi_fire_haze.load() / 100.0f, s.hifi_fire_flicker.load() / 100.0f }; // no haze on Low
         for (int i = 0; i < 8; i++) rt64_jfg_hifi_fire[i].store(fire_params[i], std::memory_order_relaxed);
+        rt64_jfg_hifi_fire_speed.store(std::clamp(s.hifi_fire_flicker_speed.load(), 10, 110) / 100.0f, std::memory_order_relaxed);
     }
     {
         // High Fidelity's weather. The game's rain (src/weather.c): gWeatherType 1 is rain, its density as rainDensity() works it

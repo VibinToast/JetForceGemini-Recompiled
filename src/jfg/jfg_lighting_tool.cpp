@@ -301,6 +301,8 @@ std::vector<Setting>& settings_table() {
           "The streak across the sun." },
         { "hifi_fire_flicker", "Flicker (%)", &s.hifi_fire_flicker, nullptr, 0, 200, Group::HifiFire, false,
           "How much the flames pulse with their light, which the game makes flicker." },
+        { "hifi_fire_flicker_speed", "Flicker speed (%)", &s.hifi_fire_flicker_speed, nullptr, 10, 110, Group::HifiFire, false,
+          "How fast the flames and their light flicker. At 100 the fastest part swings under three times a second." },
         { "hifi_game_sky", "Keep the game's sky", nullptr, &s.hifi_game_sky, 0, 1, Group::HifiSky, false,
           "This level keeps its own painted sky, and High Fidelity's sky is made from it: at Sky brightness, with the sun's "
           "glow and disc on it, and the water's mirror and the horizon blend from it. Its light on the level: the Shadows "
