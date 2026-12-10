@@ -463,6 +463,8 @@ std::vector<Setting>& settings_table() {
           "How much the view adapts to its brightness, as an eye does. 100: fully; 0: never, the exposure is the one above alone, as the game's own picture never changed. Lower keeps things their own colours against a bright sky or clouds." },
         { "hifi_bloom", "Bloom (%)", &s.hifi_bloom, nullptr, 0, 200, Group::HifiImage, false,
           "Glow from what is brighter than white." },
+        { "hifi_beams", "Painted light beams (%)", &s.hifi_beams, nullptr, 0, 100, Group::HifiImage, false,
+          "How opaque the game's painted light shafts and beams are drawn (the textures listed in lighting/hifi_beams.txt). 100: as the game draws them." },
         { "hifi_saturation", "Saturation (%)", &s.hifi_saturation, nullptr, 0, 200, Group::HifiImage, false, "" },
         { "hifi_gamma", "Gamma (%)", &s.hifi_gamma, nullptr, 50, 200, Group::HifiImage, false, "Over 100 brightens the middle tones." },
         { "hifi_lift_r", "Lift red (%)", &s.hifi_lift_r, nullptr, -50, 50, Group::HifiImage, false, "Tints the shadows." },

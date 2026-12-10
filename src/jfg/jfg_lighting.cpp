@@ -68,6 +68,8 @@ extern std::atomic<float> rt64_jfg_hifi_rain[10];
 extern std::atomic<float> rt64_jfg_hifi_taa[3];
 extern std::atomic<float> rt64_jfg_hifi_lens[5];
 void rt64_jfg_grass_set_textures(const std::vector<uint64_t>& hashes, const std::vector<uint64_t>& always_thick); // lib/rt64
+void rt64_jfg_shaft_set_textures(const std::vector<uint64_t>& hashes); // lib/rt64
+extern std::atomic<float> rt64_jfg_hifi_shaft_alpha;
 extern std::atomic<float> rt64_jfg_hifi_sky_params[11];
 extern std::atomic<float> rt64_jfg_hifi_sky_look[28]; // the sky's look (rt64_jfg_light.h skyAir to skyGlow)
 extern std::atomic<float> rt64_jfg_hifi_sky_layers[100]; // the sky's layers (rt64_jfg_light.h skyLayers)
@@ -130,6 +132,34 @@ void set_hifi_grass_mode(uint64_t hash, int mode) {
         std::fclose(f);
     }
     grass_send();
+}
+
+// The game's painted light shafts and beams High Fidelity draws fainter (Painted light beams): hifi_beams.txt in the lighting
+// folder, one texture hash a line (anything after it is a note); without the file, the list below. Read once.
+static void send_shaft_textures() {
+    static bool sent = false;
+    if (sent) return;
+    sent = true;
+    const char* dir = std::getenv("JFG_LIGHTING_DIR");
+    std::vector<uint64_t> hashes;
+    if (FILE* f = std::fopen(((dir != nullptr ? std::string(dir) : std::string("lighting")) + "/hifi_beams.txt").c_str(), "r")) {
+        char line[160];
+        while (std::fgets(line, sizeof(line), f) != nullptr) {
+            const uint64_t h = std::strtoull(line, nullptr, 16);
+            if (h != 0) hashes.push_back(h);
+        }
+        std::fclose(f);
+    }
+    else {
+        // The character select's cones and panes under the pods and round the middle column (2026-12-10), and the beam
+        // strips and light curtains of the other levels (the textures the HD pack had darkened, 2026-12-07).
+        hashes = { 0x9c667d48e4d40b6aULL, 0xf63876590be95082ULL, 0xbc6079f93a477007ULL, 0xcd6279b191e63ea9ULL,
+            0x6885c9a8cc4713acULL, 0x646f408770eeeafcULL, 0xc98b9203c8b06f9dULL, 0x03dd02d6cc28aca4ULL, 0x90621977dd8e899cULL,
+            0x4855392e2ece2c16ULL, 0x2291ac5b0b3a81d7ULL, 0x030f7ff09dbc444dULL, 0x31e75eb5baf97a8eULL, 0xbe5fb2b91d6ca66aULL,
+            0xd508700aebe814e2ULL, 0xdc1a53804a222ac4ULL };
+    }
+    std::fprintf(stderr, "[jfg] painted light beams: %zu textures\n", hashes.size());
+    rt64_jfg_shaft_set_textures(hashes);
 }
 
 void jfg_log_line(const char* file, const char* text); // jfg_diagnostics.cpp
@@ -802,6 +832,8 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     rt64_jfg_hifi_sky.store(s.hifi_sky.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_ambient.store(s.hifi_ambient.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_bloom.store(s.hifi_bloom.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_shaft_alpha.store(std::clamp(s.hifi_beams.load(), 0, 100) / 100.0f, std::memory_order_relaxed);
+    send_shaft_textures();
     rt64_jfg_hifi_saturation.store(s.hifi_saturation.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_gamma.store(s.hifi_gamma.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_lift[0].store(s.hifi_lift_r.load() / 100.0f, std::memory_order_relaxed);
