@@ -58,6 +58,7 @@ extern std::atomic<float> rt64_jfg_hifi_exposure, rt64_jfg_hifi_auto_exposure, r
 extern std::atomic<float> rt64_jfg_hifi_lift[3], rt64_jfg_hifi_gain[3];
 extern std::atomic<float> rt64_jfg_hifi_sun, rt64_jfg_hifi_sky, rt64_jfg_hifi_ambient;
 extern std::atomic<int> rt64_jfg_hifi_sky_on;
+extern std::atomic<int> rt64_jfg_hifi_indoor;
 extern std::atomic<float> rt64_jfg_hifi_grass[9];
 extern std::atomic<float> rt64_jfg_hifi_water[14];
 extern std::atomic<float> rt64_jfg_hifi_fire[8];
@@ -281,7 +282,7 @@ std::unordered_map<uint32_t, SteadyAverage> g_steady;
 // that moves (a shot) or has just appeared is taken as it is, apart from the smoothing. A flame's light also jitters
 // around where it settled (up to Wander units, as the shadow code below finds): within that it counts as the same light
 // and its place is smoothed too, so its pool of light doesn't jump about the walls. flicker_limit 100: as the game.
-struct CalmLight { float x, y, z, age; float pos[3]; float fast[5], slow[5], out[5]; };
+struct CalmLight { float x, y, z, age; float pos[3]; float fast[5], slow[5], out[5]; float pos_in[3]; float fast_in[5]; };
 std::unordered_map<uint32_t, CalmLight> g_calm;
 static float g_calm_dt = 0.0f; // seconds since the last frame's lights
 
@@ -293,20 +294,26 @@ static void calm_light(uint32_t id, float* p, float* v, int n) {
     auto it = g_calm.find(id);
     if (it == g_calm.end() || std::fabs(it->second.x - p[0]) + std::fabs(it->second.y - p[1]) + std::fabs(it->second.z - p[2]) > Wander) {
         CalmLight c{ p[0], p[1], p[2], 0.0f, { p[0], p[1], p[2] } };
-        for (int i = 0; i < n; i++) c.fast[i] = c.slow[i] = c.out[i] = v[i];
+        for (int i = 0; i < 3; i++) c.pos_in[i] = p[i];
+        for (int i = 0; i < n; i++) c.fast[i] = c.fast_in[i] = c.slow[i] = c.out[i] = v[i];
         g_calm.insert_or_assign(id, c);
         return;
     }
     CalmLight& c = it->second;
     c.age += g_calm_dt;
-    const float fast = 1.0f - std::exp(-g_calm_dt / 0.15f); // takes out what changes more than about once a second
+    // Smoothed twice over (2026-12-10, owner: the flicker "can cause epilepsy"): once let about a third of the game's
+    // random frame-to-frame changes through at 3 swings a second; twice lets through about a sixth there and a fifteenth
+    // at 5, while a swing a second keeps two thirds of itself.
+    const float fast = 1.0f - std::exp(-g_calm_dt / 0.12f);
     const float slow = 1.0f - std::exp(-g_calm_dt / 0.8f);  // the average it may sway around
     for (int i = 0; i < 3; i++) {
-        c.pos[i] += (p[i] - c.pos[i]) * fast;
+        c.pos_in[i] += (p[i] - c.pos_in[i]) * fast;
+        c.pos[i] += (c.pos_in[i] - c.pos[i]) * fast;
         p[i] = c.pos[i];
     }
     for (int i = 0; i < n; i++) {
-        c.fast[i] += (v[i] - c.fast[i]) * fast;
+        c.fast_in[i] += (v[i] - c.fast_in[i]) * fast;
+        c.fast[i] += (c.fast_in[i] - c.fast[i]) * fast;
         c.slow[i] += (v[i] - c.slow[i]) * slow;
         float out = c.fast[i];
         if (c.age > 1.0f) {
@@ -832,6 +839,7 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     rt64_jfg_hifi_occlusion.store(s.hifi_occlusion.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_shine.store(s.hifi_shine.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_sky.store(s.hifi_sky.load() / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_indoor.store(s.hifi_indoor.load() ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_hifi_ambient.store(s.hifi_ambient.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_bloom.store(s.hifi_bloom.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_shaft_alpha.store(std::clamp(s.hifi_beams.load(), 0, 100) / 100.0f, std::memory_order_relaxed);
@@ -973,7 +981,10 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
             radius *= o->radius / 100.0f;
         }
         if (mode < 2) continue;
+        const size_t before_add = found.size();
         add(l, x, y, z, radius * object_radius, radius * 0.3f, colour, false, own == nullptr || own->shadows);
+        // Held steady: flag 4 tells High Fidelity to leave it out of its fire flicker too.
+        if (found.size() > before_add && ((own && own->steady) || s.steady_all.load())) found.back().d[9] = (float)((int)found.back().d[9] | 4);
     }
 
     // The lights placed with the lighting tool (pulsing while the tool shows which one is selected).
@@ -1021,7 +1032,7 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
             Still& s = it->second;
             s.unseen = 0;
             s.ticks = std::min(s.ticks + 1, StillTicks);
-            if (s.ticks < StillTicks) light.d[9] = 1.0f;
+            if (s.ticks < StillTicks) light.d[9] = (float)((int)light.d[9] | 1);
         }
         for (auto it = still.begin(); it != still.end();) {
             it = (it->second.unseen > ForgetTicks) ? still.erase(it) : std::next(it);

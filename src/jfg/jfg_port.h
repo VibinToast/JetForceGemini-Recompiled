@@ -266,6 +266,7 @@ struct LightingSettings {
     std::atomic<int> hifi_occlusion{ 50 };   // ... the material maps' occlusion (%)
     std::atomic<int> hifi_shine{ 100 };      // ... physically based shine (%)
     std::atomic<bool> hifi_game_sky{ false }; // ... keep the game's own sky on this level
+    std::atomic<bool> hifi_indoor{ false };   // ... the level is indoors: no sky light and no sun, whatever sky it draws
     // ... High Fidelity's sky layers (Sky layers and Space pages; a sky's own file, lighting/sky_N.txt): extra gradient
     // stops, a cloud sea below, ridges on the horizon, stars, a galaxy band, nebulae, two planets or moons.
     std::atomic<int> sky_low_at{ 0 };

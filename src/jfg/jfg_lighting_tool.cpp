@@ -300,13 +300,19 @@ std::vector<Setting>& settings_table() {
         { "hifi_flare_streak", "Flare streak (%)", &s.hifi_flare_streak, nullptr, 0, 400, Group::HifiSunRays, false,
           "The streak across the sun." },
         { "hifi_fire_flicker", "Flicker (%)", &s.hifi_fire_flicker, nullptr, 0, 200, Group::HifiFire, false,
-          "How much the flames pulse with their light, which the game makes flicker." },
+          "How much the flames and their light flicker, randomly as a real fire does. The light swings at most a tenth of "
+          "its brightness, slowly; its quicker flutters are far smaller, so it never flashes (photosensitivity). Above 100 "
+          "only the flames swing more. 0: steady. A light held Steady in Level lights doesn't flicker." },
         { "hifi_fire_flicker_speed", "Flicker speed (%)", &s.hifi_fire_flicker_speed, nullptr, 10, 110, Group::HifiFire, false,
-          "How fast the flames and their light flicker. At 100 the fastest part swings under three times a second." },
+          "How fast the flames and their light flicker. At 100 the big swings come about once a second." },
         { "hifi_game_sky", "Keep the game's sky", nullptr, &s.hifi_game_sky, 0, 1, Group::HifiSky, false,
           "This level keeps its own painted sky, and High Fidelity's sky is made from it: at Sky brightness, with the sun's "
           "glow and disc on it, and the water's mirror and the horizon blend from it. Its light on the level: the Shadows "
           "tab's sky colour." },
+        { "hifi_indoor", "Indoor level (no sky light)", nullptr, &s.hifi_indoor, 0, 1, Group::HifiSky, false,
+          "This level is indoors (a cave, a base, a ship): no light from the sky and no sun, even where the game draws a sky "
+          "behind the walls, at every quality. Only the level's own lights and the Level ambient light it. Levels that "
+          "draw no sky get none anyway." },
         { "hifi_clouds", "Cloud cover (%)", &s.hifi_clouds, nullptr, 0, 100, Group::HifiSky, false,
           "0 is clear, about 45 scattered clouds, 100 overcast." },
         { "hifi_cloud_height", "Cloud thickness (units)", &s.hifi_cloud_height, nullptr, 500, 8000, Group::HifiSky, false, "" },
@@ -1096,7 +1102,8 @@ bool edit_placed(PlacedLight& p, bool with_position) {
     help("The share of its reach where it is at full strength before fading.");
     changed |= slider_int("Flicker (%)", &p.flicker, 0, 100);
     help("How much it dims at most as it flickers, like a flame. 0 is steady.");
-    changed |= slider_int("Flicker speed (%)", &p.flicker_speed, 10, 400);
+    changed |= slider_int("Flicker speed (%)", &p.flicker_speed, 10, 150);
+    help("How fast it flickers. Held under 150 % so the light never flashes (photosensitivity).");
     ImGui::PopID();
     return changed;
 }
@@ -1239,7 +1246,8 @@ void draw_level_lights() {
     help("The game makes torches and fires flicker on its own. Steady holds this light at its average colour, brightness and size "
          "instead. Flicker below adds the tool's own flicker on top (0: none).");
     changed |= slider_int("Flicker (%)", &edit.flicker, 0, 100);
-    changed |= slider_int("Flicker speed (%)", &edit.flicker_speed, 10, 400);
+    changed |= slider_int("Flicker speed (%)", &edit.flicker_speed, 10, 150);
+    help("How fast the tool's flicker goes. Held under 150 % so the light never flashes (photosensitivity).");
     if (changed) {
         if (o) *o = edit;
         else g_overrides.push_back(edit);
@@ -1846,12 +1854,22 @@ const LightOverride* lighting_override_for(uint32_t light) {
 float lighting_flicker(uint32_t seed, int amount, int speed) {
     if (amount <= 0) return 1.0f;
     static const auto start = std::chrono::steady_clock::now();
-    const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() * std::max(speed, 1) / 100.0f;
-    const float phase = (float)((seed * 2654435761u) >> 8) / (float)(1u << 24) * 6.2831853f;
-    // A flame: a slow sway and gentler flutters, 0 to 1, none faster than about once a second at the default speed (was up
-    // to 3.7 a second, past the 3 flashes a second photosensitivity guidance allows; 2026-12-05).
-    const float n = 0.5f + 0.24f * std::sin(t * 2.3f + phase) + 0.16f * std::sin(t * 4.1f + phase * 1.7f) +
-                    0.08f * std::sin(t * 6.7f + phase * 2.9f);
+    const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() * std::clamp(speed, 10, 150) / 100.0f;
+    // A flame, as a real one flickers: smooth random noise (no repeating waves), 0 to 1, most of it slow (about a swing a
+    // second), a little at about two, very little faster, so even a full flicker doesn't flash more than about once a
+    // second (photosensitivity guidance: 3 a second; 2026-12-10, owner: the flicker "can cause epilepsy"). Speed is held
+    // to 150 % (saved files may say up to 400).
+    auto noise = [seed](float x, uint32_t salt) {
+        auto value_at = [&](int64_t k) {
+            uint32_t h = (uint32_t)k * 747796405u + (seed + salt) * 2891336453u + 0x9E3779B9u;
+            h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16;
+            return (float)h / 4294967295.0f;
+        };
+        const float whole = std::floor(x), f = x - whole, u = f * f * f * (f * (f * 6.0f - 15.0f) + 10.0f);
+        const int64_t k = (int64_t)whole;
+        return value_at(k) + (value_at(k + 1) - value_at(k)) * u;
+    };
+    const float n = 0.75f * noise(t * 1.6f, 0u) + 0.2f * noise(t * 3.5f, 1u) + 0.05f * noise(t * 8.0f, 2u);
     return 1.0f - std::clamp(amount, 0, 100) / 100.0f * std::clamp(n, 0.0f, 1.0f);
 }
 
