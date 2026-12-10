@@ -1119,7 +1119,9 @@ void draw_placed() {
         std::snprintf(label, sizeof(label), "%d: %.0f, %.0f, %.0f   reach %d   %s%s##placed%d", i + 1, p.x, p.y, p.z, p.radius,
                       p.on ? "" : "(off) ", p.flicker > 0 ? "flickers" : "", i);
         ImVec4 colour(p.r / 255.0f, p.g / 255.0f, p.b / 255.0f, 1.0f);
+        ImGui::PushID(i); // each row's swatch its own ID
         ImGui::ColorButton("##c", colour, ImGuiColorEditFlags_NoTooltip, ImVec2(ImGui::GetFontSize(), ImGui::GetFontSize()));
+        ImGui::PopID();
         ImGui::SameLine();
         if (ImGui::Selectable(label, g_selected == i)) g_selected = (g_selected == i) ? -1 : i;
     }
@@ -1198,7 +1200,9 @@ void draw_level_lights() {
         std::snprintf(label, sizeof(label), "%.0f, %.0f, %.0f%s   %.0f away   reach %.0f%s##game%08X", r.x, r.y, r.z, which, std::sqrt(r.d2),
                       rdf(r.l + OBJ_LIGHT_RADIUS), o ? (o->on ? "   (changed)" : "   (off)") : "", r.l);
         ImVec4 colour(rd8(r.l + OBJ_LIGHT_COLOUR) / 255.0f, rd8(r.l + OBJ_LIGHT_COLOUR + 1) / 255.0f, rd8(r.l + OBJ_LIGHT_COLOUR + 2) / 255.0f, 1.0f);
+        ImGui::PushID((int)r.l); // each row's swatch its own ID (they all were "##c": Dear ImGui's conflicting-ID warning)
         ImGui::ColorButton("##c", colour, ImGuiColorEditFlags_NoTooltip, ImVec2(ImGui::GetFontSize(), ImGui::GetFontSize()));
+        ImGui::PopID();
         ImGui::SameLine();
         if (ImGui::Selectable(label, g_selected_game == r.l)) g_selected_game = (g_selected_game == r.l) ? 0 : r.l;
         if (g_selected_game == r.l) selected = &r;
