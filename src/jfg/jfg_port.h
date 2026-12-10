@@ -383,7 +383,7 @@ struct LightingSettings {
     std::atomic<int> hifi_ground_r{ 51 }, hifi_ground_g{ 43 }, hifi_ground_b{ 34 };
     std::atomic<int> hifi_glow{ 100 }, hifi_glow_size{ 30 }, hifi_glow_curve{ 15 }, hifi_glow_r{ 255 }, hifi_glow_g{ 220 }, hifi_glow_b{ 170 };
     std::atomic<bool> hifi_grass{ true };    // ... grass and flowers
-    std::atomic<int> hifi_grass_density{ 100 }, hifi_grass_dry{ 3 }, hifi_grass_height{ 100 }, hifi_grass_reach{ 1300 }, hifi_grass_bright{ 100 }, hifi_flowers{ 2 }, hifi_grass_push_radius{ 42 }, hifi_grass_push_strength{ 100 };
+    std::atomic<int> hifi_grass_density{ 100 }, hifi_grass_dry{ 0 }, hifi_grass_height{ 100 }, hifi_grass_reach{ 1300 }, hifi_grass_bright{ 100 }, hifi_flowers{ 2 }, hifi_grass_push_radius{ 42 }, hifi_grass_push_strength{ 100 };
     std::atomic<bool> hifi_water{ true };    // ... water: ripples, refraction, colour by depth, foam, caustics and glints
     std::atomic<int> hifi_water_ripple{ 100 }, hifi_water_speed{ 100 }, hifi_water_clarity{ 35 }, hifi_water_r{ 8 }, hifi_water_g{ 42 }, hifi_water_b{ 45 }, hifi_water_game{ 0 };
     std::atomic<int> hifi_water_refract{ 100 }, hifi_water_reflect{ 100 }, hifi_water_foam{ 100 }, hifi_water_caustics{ 100 }, hifi_water_glints{ 100 };
