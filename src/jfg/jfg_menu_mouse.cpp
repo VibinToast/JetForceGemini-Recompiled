@@ -128,27 +128,31 @@ bool window_to_game(float wx, float wy, float& gx, float& gy) {
 }
 
 // --- the virtual controller: taps -------------------------------------------------------------------------------------
-// A tap holds buttons or the stick for HOLD ticks, then lets go for GAP ticks, so the game sees one press (and the
-// menus' stick repeat one step).
-constexpr int HOLD = 2, GAP = 2;
-struct Tap { uint16_t buttons; int8_t sx, sy; uint32_t write_addr; uint32_t write_value; }; // write: a word set as it starts
+// A tap holds buttons or the stick for HOLD ticks, then lets go for GAP ticks, so the game sees one press. The mouse's
+// steps through a menu (Nav) hold and let go for one tick each, for quick moves: the menus step on the stick's first
+// frame out of the middle. The wheel and keys keep the longer tap (a volume bar misses one-tick steps).
+constexpr int HOLD = 2, GAP = 2, STEP_HOLD = 1, STEP_GAP = 1;
+struct Tap { uint16_t buttons; int8_t sx, sy; uint32_t write_addr; uint32_t write_value; bool quick; }; // write: a word set as it starts
 std::deque<Tap> g_taps;
 int g_tap_ticks = 0; // >0 holding, <0 gap
 Tap g_tap_now{};
 
 void tap(uint16_t buttons, int sx = 0, int sy = 0, uint32_t write_addr = 0, uint32_t write_value = 0) {
-    if (g_taps.size() < 64) g_taps.push_back({ buttons, (int8_t)sx, (int8_t)sy, write_addr, write_value });
+    if (g_taps.size() < 64) g_taps.push_back({ buttons, (int8_t)sx, (int8_t)sy, write_addr, write_value, false });
+}
+void quick_step(int sx, int sy) { // a one-tick stick step (Nav)
+    if (g_taps.size() < 64) g_taps.push_back({ 0, (int8_t)sx, (int8_t)sy, 0, 0, true });
 }
 
 void taps_tick() {
     if (g_tap_ticks > 0) {
-        if (--g_tap_ticks == 0) { g_tap_now = {}; g_tap_ticks = -GAP; }
+        if (--g_tap_ticks == 0) { g_tap_ticks = g_tap_now.quick ? -STEP_GAP : -GAP; g_tap_now = {}; }
     }
     else if (g_tap_ticks < 0) {
         ++g_tap_ticks;
     }
     if (g_tap_ticks == 0 && !g_taps.empty()) {
-        g_tap_now = g_taps.front(); g_taps.pop_front(); g_tap_ticks = HOLD;
+        g_tap_now = g_taps.front(); g_taps.pop_front(); g_tap_ticks = g_tap_now.quick ? STEP_HOLD : HOLD;
         if (g_tap_now.write_addr != 0) wr32(g_tap_now.write_addr, g_tap_now.write_value);
     }
     g_virtual.store((uint32_t)g_tap_now.buttons | ((uint32_t)(uint8_t)g_tap_now.sx << 16) | ((uint32_t)(uint8_t)g_tap_now.sy << 24),
@@ -541,7 +545,7 @@ void nav_tick(const Screen& s) {
     if (!g_nav.on) return;
     if (std::strcmp(g_nav.screen, s.name) != 0) { g_nav.on = false; return; } // the screen changed
     if (!taps_idle()) return;
-    if (g_nav.wait > 0) { g_nav.wait--; return; }
+    if (g_nav.wait > 0 && s.current == g_nav.before) { g_nav.wait--; return; } // the game hasn't moved yet
     if (s.current == g_nav.target) {
         if (g_nav.press != 0) tap(g_nav.press);
         g_nav.on = false;
@@ -555,10 +559,10 @@ void nav_tick(const Screen& s) {
     const Target* from = target_of(s, s.current);
     if (to == nullptr || from == nullptr || ++g_nav.steps > 24) { g_nav.on = false; return; }
     const float dx = to->cx - from->cx, dy = to->cy - from->cy;
-    if (std::fabs(dx) >= std::fabs(dy)) tap(0, dx > 0 ? 80 : -80, 0);
-    else tap(0, 0, dy > 0 ? -80 : 80); // the stick's up is the screen's up
+    if (std::fabs(dx) >= std::fabs(dy)) quick_step(dx > 0 ? 80 : -80, 0);
+    else quick_step(0, dy > 0 ? -80 : 80); // the stick's up is the screen's up
     g_nav.before = s.current;
-    g_nav.wait = 3; // ticks after the tap for the game to move
+    g_nav.wait = 3; // ticks after the tap for the game to move (the next step goes as soon as it has)
 }
 
 // --- the name keyboard --------------------------------------------------------------------------------------------------
