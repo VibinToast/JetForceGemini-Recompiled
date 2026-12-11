@@ -50,6 +50,11 @@ extern "C" void fontStringWidth(uint8_t* rdram, recomp_context* ctx);
 extern "C" void viGetCurrentSize(uint8_t* rdram, recomp_context* ctx);
 extern "C" void runlinkIsModuleLoaded(uint8_t* rdram, recomp_context* ctx);
 extern "C" void amSndPlay(uint8_t* rdram, recomp_context* ctx);
+namespace jfg { // jfg_worldmap.cpp: the planet map's points and mod planets
+int worldmap_current_point();
+int worldmap_shown_point(int n);
+bool worldmap_point_at(recomp_context* ctx, int stock_point, uint32_t text);
+}
 extern "C" int jfg_mouse_keyboard_active(void);
 
 namespace jfg {
@@ -265,6 +270,8 @@ struct Target {
     int index;
     uint16_t press;
     uint16_t direct;
+    int map_point = -1;   // the planet map: the game's point (its galaxy), or -1 and
+    uint32_t map_text = 0; // a mod planet's name (its text)
 };
 enum class Kind : uint8_t {
     None,     // nothing known on the screen: a click presses A
@@ -277,6 +284,7 @@ struct Screen {
     Kind kind = Kind::None;
     bool wheel_sideways = false; // the wheel steps left / right (a volume bar)
     bool carousel = false;       // character select: a click on a hero at the side turns the carousel to them
+    bool map_direct = false;     // the planet map: a planet is selected directly (jfg_worldmap.cpp), not by stick steps
     int current = -1;
     std::vector<Target> targets;
     uint32_t kb = 0; // module 42's address (game select and name keyboard)
@@ -392,6 +400,9 @@ bool generic_list(Screen& s, const std::vector<Item>& items) {
 // screen (the map scrolls to the chosen planet; names outside the map's window are drawn too, and clipped). The chosen
 // planet is the one name in its own colour. The planet itself is left of and below its name. L / R change the galaxy.
 constexpr float MAP_X0 = 40, MAP_Y0 = 32, MAP_X1 = 282, MAP_Y1 = 212; // the map's window
+// The map's stick moves follow its routes (each with its own direction, e.g. the way back from a station is down),
+// not the screen: a planet the mouse points at is selected directly. The game's points are drawn first, in their order;
+// a mod's planets have no front_text id.
 void planet_map(Screen& s) {
     s.name = "planet map";
     s.kind = Kind::Steps;
@@ -417,13 +428,20 @@ void planet_map(Screen& s) {
     if (names.size() == 1) chosen = names[0];
     if (chosen != nullptr) {
         s.current = (int)(chosen->ptr & 0x7FFFFFFF);
-        for (const Item* n : names) {
+        std::vector<int> points(names.size(), -1);
+        int shown = 0;
+        for (size_t k = 0; k < names.size(); k++) if (names[k]->id >= 0) points[k] = jfg::worldmap_shown_point(shown++);
+        const int current = jfg::worldmap_current_point();
+        for (size_t k = 0; k < names.size(); k++) // used where the chosen name agrees with the map's own point
+            if (names[k] == chosen) s.map_direct = chosen->id >= 0 ? (current >= 0 && points[k] == current) : current == -2;
+        for (size_t k = 0; k < names.size(); k++) {
+            const Item* n = names[k];
             // the planet (or station) is left of and below its name; it counts while it shows in the map's window, even
             // with its name cut off at the edge. Its box (planet and name) is cut to the window.
             const float x0 = n->x0, y0 = n->y0, cx = x0 - 30, cy = y0 + 16;
             if (cx + 15 < MAP_X0 || cx - 15 > MAP_X1 || cy + 15 < MAP_Y0 || cy - 15 > MAP_Y1) continue; // (about its size)
             Target t{ std::max(x0 - 46, MAP_X0), std::max(y0 - 6, MAP_Y0), std::min((float)n->x1 + 2, MAP_X1), std::min(y0 + 38, MAP_Y1),
-                      cx, cy, (int)(n->ptr & 0x7FFFFFFF), BTN_A, 0 };
+                      cx, cy, (int)(n->ptr & 0x7FFFFFFF), BTN_A, 0, points[k], n->id >= 0 ? 0u : n->ptr };
             s.targets.push_back(t);
         }
     }
@@ -790,6 +808,10 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
         else if (screen.sel_addr != 0 && g_wanted >= 0 && g_wanted < screen.sel_count) {
             g_nav.on = false; select_now(ctx, screen, g_wanted); g_wanted = -100;
         }
+        else if (const Target* mt = screen.map_direct ? target_of(screen, g_wanted) : nullptr;
+                 mt != nullptr && jfg::worldmap_point_at(ctx, mt->map_point, mt->map_text)) {
+            g_nav.on = false; g_wanted = -100;
+        }
         else if (screen.kind != Kind::Steps) g_wanted = -100;
         else if (g_nav.on) { if (g_nav.target != g_wanted) { g_nav.target = g_wanted; g_nav.steps = g_nav.stuck = 0; } }
         else if (taps_idle()) { if (tries++ < 2) nav_start(screen, g_wanted, 0); else g_wanted = -100; }
@@ -816,6 +838,9 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
             else if (screen.sel_addr != 0 && t->index >= 0 && t->index < screen.sel_count) {
                 select_now(ctx, screen, t->index);
                 nav_start(screen, t->index, t->press); g_nav.delay = CLICK_DELAY; // the press once the menu has taken it
+            }
+            else if (screen.map_direct && jfg::worldmap_point_at(ctx, t->map_point, t->map_text)) {
+                nav_start(screen, t->index, t->press); g_nav.delay = CLICK_DELAY;
             }
             else nav_start(screen, t->index, t->press);
             break;
