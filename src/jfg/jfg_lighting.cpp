@@ -922,6 +922,12 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     for (int32_t i = 0; mode >= 1 && valid_ptr(objects) && i < object_count; i++) {
         const uint32_t l = rd32(objects + (uint32_t)i * 4);
         if (!valid_ptr(l) || !(rd8(l + OBJ_LIGHT_TYPE) & 0x40)) continue;
+        // The level's own lights have 0x20 as well (torches 0x61, level 231's hut glow 0x70); the ones the game gives objects
+        // don't (pickups' cyan 0x40, radius 200). Those light characters and objects only (flag 8), as in the game: on the
+        // level they turned walls and floors cyan round every ammo pickup (owner, 2026-12-11, level 168: "why do these weapon
+        // pickups emit a bluelight?"), and the pickups, which the game draws unlit, still need their own to show bright.
+        // Types checked in levels 10 12 39 47 92 168 231.
+        const bool objects_only = !(rd8(l + OBJ_LIGHT_TYPE) & 0x20);
         uint32_t intensity = rd8(l + OBJ_LIGHT_COLOUR + 3);
         float radius = rdf(l + OBJ_LIGHT_RADIUS);
         float x = rdf(l + OBJ_LIGHT_POS), y = rdf(l + OBJ_LIGHT_POS + 4), z = rdf(l + OBJ_LIGHT_POS + 8);
@@ -993,6 +999,7 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
         add(l, x, y, z, radius * object_radius, radius * 0.3f, colour, false, own == nullptr || own->shadows);
         // Held steady: flag 4 tells High Fidelity to leave it out of its fire flicker too.
         if (found.size() > before_add && ((own && own->steady) || s.steady_all.load())) found.back().d[9] = (float)((int)found.back().d[9] | 4);
+        if (found.size() > before_add && objects_only) found.back().d[9] = (float)((int)found.back().d[9] | 8);
     }
 
     // The lights placed with the lighting tool (pulsing while the tool shows which one is selected).
