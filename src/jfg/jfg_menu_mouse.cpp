@@ -529,6 +529,8 @@ struct Nav {
     const char* screen = "";
 };
 Nav g_nav;
+int g_wanted = -100; // the item the mouse last moved onto, until the selection gets there (-100: none)
+const char* g_wanted_screen = "";
 
 void nav_start(const Screen& s, int target, uint16_t press) {
     g_nav = {};
@@ -677,26 +679,35 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
         }
     }
 
-    // hover: a real mouse movement over a target that isn't selected moves the selection there
+    // hover: a real mouse movement onto a target makes it the wanted one; the selection is moved there, tick after
+    // tick, until it gets there. A quick sweep over several items ends on the last one even while the steps toward an
+    // earlier one are still going (they turn toward the new one). Keys, the wheel and clicks drop the wish.
     static uint32_t seen_moves = 0;
-    static int hovered = -100;
+    static int hovered = -100, tries = 0;
     const uint32_t moves = g_mouse_moves.load(std::memory_order_relaxed);
+    if (std::strcmp(g_wanted_screen, screen.name) != 0) { g_wanted = -100; hovered = -100; g_wanted_screen = screen.name; }
     if (moves != seen_moves) {
         seen_moves = moves;
         const Target* t = target_at(screen, g_mouse_x.load(), g_mouse_y.load());
         const int index = (t != nullptr && t->direct == 0) ? t->index : -100;
-        if (index != hovered) {
-            hovered = index;
-            if (index != -100 && index != screen.current && !(g_nav.on && (g_nav.target == index || g_nav.press != 0))) {
-                if (screen.kind == Kind::Keyboard) wr32(screen.kb + KB_CURSOR, (uint32_t)index);
-                else if (screen.kind == Kind::Steps && taps_idle()) nav_start(screen, index, 0);
-            }
+        if (index != hovered) { hovered = index; g_wanted = index; tries = 0; }
+    }
+    if (g_wanted != -100) {
+        if (g_wanted == screen.current) { // there: steps still heading elsewhere stop; the wish ends once no tap is left
+            if (g_nav.on && g_nav.press == 0) g_nav.on = false;
+            if (taps_idle()) g_wanted = -100;
         }
+        else if (g_nav.on && g_nav.press != 0) {}        // a click's steps: they finish first
+        else if (screen.kind == Kind::Keyboard) { wr32(screen.kb + KB_CURSOR, (uint32_t)g_wanted); g_wanted = -100; }
+        else if (screen.kind != Kind::Steps) g_wanted = -100;
+        else if (g_nav.on) { if (g_nav.target != g_wanted) { g_nav.target = g_wanted; g_nav.steps = g_nav.stuck = 0; } }
+        else if (taps_idle()) { if (tries++ < 2) nav_start(screen, g_wanted, 0); else g_wanted = -100; }
     }
 
     for (const Event& e : events) {
         switch (e.kind) {
         case Ev::Click: {
+            g_wanted = -100;
             if (screen.kind == Kind::Skip) { tap(BTN_START); break; } // logo screens and cutscenes: START skips
             if (screen.kind == Kind::None) { tap(BTN_A); break; }    // a screen without known targets: A
             const Target* t = target_at(screen, e.x, e.y);
@@ -708,12 +719,12 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
             break;
         }
         case Ev::Confirm:
-            g_nav.on = false;
+            g_nav.on = false; g_wanted = -100;
             tap(screen.kind == Kind::Skip ? BTN_START : BTN_A);
             break;
         case Ev::RightClick:
         case Ev::Back:
-            g_nav.on = false;
+            g_nav.on = false; g_wanted = -100;
             tap(BTN_B);
             break;
         case Ev::Text: // the name keyboard: the key with that letter
@@ -730,12 +741,12 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
         case Ev::Prev: tap(BTN_CL); break;
         case Ev::Next: tap(BTN_CR); break;
         case Ev::Wheel:
-            g_nav.on = false;
+            g_nav.on = false; g_wanted = -100;
             if (screen.wheel_sideways) tap(0, e.value > 0 ? 80 : -80, 0);
             else tap(0, 0, e.value > 0 ? 80 : -80);
             break;
-        case Ev::Step: g_nav.on = false; tap(0, (int)e.x * 80, (int)e.y * 80); break;
-        case Ev::Start: g_nav.on = false; tap(BTN_START); break;
+        case Ev::Step: g_nav.on = false; g_wanted = -100; tap(0, (int)e.x * 80, (int)e.y * 80); break;
+        case Ev::Start: g_nav.on = false; g_wanted = -100; tap(BTN_START); break;
         default: break;
         }
     }
