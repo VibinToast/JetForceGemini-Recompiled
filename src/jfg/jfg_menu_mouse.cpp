@@ -394,11 +394,18 @@ constexpr float MAP_X0 = 40, MAP_Y0 = 32, MAP_X1 = 282, MAP_Y1 = 212; // the map
 void planet_map(Screen& s) {
     s.name = "planet map";
     s.kind = Kind::Steps;
+    // A planet's name: the big font, with its coordinates in a smaller one under it; or (a planet a mod adds, without
+    // coordinates) any big-font text off the title row (the galaxy's name between the L / R arrows).
+    float title_y = -100;
+    for (const Item& it : g_items)
+        if (it.font == 2 && it.text.size() == 1 && (it.text[0] == 'L' || it.text[0] == 'R')) title_y = it.y0;
     std::vector<const Item*> names;
     for (const Item& it : g_items) {
         if (it.font != 2) continue;
+        bool coords = false;
         for (const Item& c : g_items)
-            if (c.font != 2 && std::abs(c.x0 - (it.x0 - 3)) <= 2 && std::abs(c.y0 - (it.y0 + 21)) <= 2) { names.push_back(&it); break; }
+            if (c.font != 2 && std::abs(c.x0 - (it.x0 - 3)) <= 2 && std::abs(c.y0 - (it.y0 + 21)) <= 2) { coords = true; break; }
+        if (coords || std::fabs(it.y0 - title_y) > 3) names.push_back(&it);
     }
     const Item* chosen = nullptr;
     for (const Item* a : names) {
@@ -410,9 +417,12 @@ void planet_map(Screen& s) {
     if (chosen != nullptr) {
         s.current = (int)(chosen->ptr & 0x7FFFFFFF);
         for (const Item* n : names) {
-            const float x0 = n->x0, y0 = n->y0;
-            if (x0 + 20 < MAP_X0 || x0 - 20 > MAP_X1 || y0 < MAP_Y0 || y0 > MAP_Y1) continue; // off the map's window
-            Target t{ x0 - 46, y0 - 6, (float)n->x1 + 2, y0 + 38, x0 - 30, y0 + 16, (int)(n->ptr & 0x7FFFFFFF), BTN_A, 0 };
+            // the planet (or station) is left of and below its name; it counts while it shows in the map's window, even
+            // with its name cut off at the edge. Its box (planet and name) is cut to the window.
+            const float x0 = n->x0, y0 = n->y0, cx = x0 - 30, cy = y0 + 16;
+            if (cx + 15 < MAP_X0 || cx - 15 > MAP_X1 || cy + 15 < MAP_Y0 || cy - 15 > MAP_Y1) continue; // (about its size)
+            Target t{ std::max(x0 - 46, MAP_X0), std::max(y0 - 6, MAP_Y0), std::min((float)n->x1 + 2, MAP_X1), std::min(y0 + 38, MAP_Y1),
+                      cx, cy, (int)(n->ptr & 0x7FFFFFFF), BTN_A, 0 };
             s.targets.push_back(t);
         }
     }
@@ -555,9 +565,17 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
     return s;
 }
 
+// Where boxes overlap (planets on the map), a button of its own (the galaxy arrows) wins, then the nearest centre.
 const Target* target_at(const Screen& s, float x, float y) {
-    for (const Target& t : s.targets) if (x >= t.x0 && x < t.x1 && y >= t.y0 && y < t.y1) return &t;
-    return nullptr;
+    const Target* best = nullptr;
+    float best_d = 0;
+    for (const Target& t : s.targets) {
+        if (!(x >= t.x0 && x < t.x1 && y >= t.y0 && y < t.y1)) continue;
+        if (t.direct != 0) return &t;
+        const float d = (x - t.cx) * (x - t.cx) + (y - t.cy) * (y - t.cy);
+        if (best == nullptr || d < best_d) { best = &t; best_d = d; }
+    }
+    return best;
 }
 const Target* target_of(const Screen& s, int index) {
     for (const Target& t : s.targets) if (t.index == index && t.direct == 0) return &t;
