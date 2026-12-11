@@ -247,6 +247,7 @@ struct LightingSettings {
     std::atomic<int> character_lights{ 40 }; // % the frame's lights add on characters (the game's own come from them)
     std::atomic<bool> ray_shadows{ false };  // ray-traced shadows instead of the shadow maps (when the GPU can)
     std::atomic<int> ray_light_size{ 4 };    // ... the lights' size (radius, world units) for soft edges, 0 = hard
+    std::atomic<int> hifi_light_size{ 12 };  // ... under High Fidelity (which always ray traces them): feathered edges as with it off (20 and up washed a torch's shadows out)
     std::atomic<int> ray_sun_softness{ 10 }; // ... the directional light's angular radius (tenths of a degree)
     std::atomic<bool> ray_ao{ false };       // ray-traced ambient occlusion (with ray-traced shadows on)
     std::atomic<int> ray_ao_reach{ 60 };     // ... how far it looks (world units)

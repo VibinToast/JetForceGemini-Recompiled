@@ -1115,7 +1115,7 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     params[19] = (on && s.emission_maps.load()) ? std::clamp(s.glow.load(), 0, 200) / 100.0f : 0.0f;
     params[20] = hifi_maps ? 1.0f : (on && s.specular_maps.load()) ? std::clamp(s.specular_strength.load(), 0, 200) / 100.0f : 0.0f;
     params[21] = on ? std::clamp(s.light_tint.load(), 0, 100) / 100.0f : 0.0f;
-    params[22] = (float)std::clamp(s.ray_light_size.load(), 0, 100);
+    params[22] = (float)std::clamp((on && hifi_active()) ? s.hifi_light_size.load() : s.ray_light_size.load(), 0, 100);
     params[23] = std::clamp(s.ray_sun_softness.load(), 0, 100) / 10.0f * 3.14159265f / 180.0f;
     params[24] = s.ray_ao.load() ? (float)std::clamp(s.ray_ao_reach.load(), 5, 500) : 0.0f;
     params[25] = std::clamp(s.ray_ao_strength.load(), 0, 200) / 100.0f;
