@@ -23,16 +23,22 @@ bool g_options_loaded = false;
 constexpr uint32_t FOG_COLORS[] = { 0xA0B4C8u, 0xD8DCE0u, 0xC89A78u, 0x2A3448u };
 constexpr int FOG_COLOR_COUNT = (int)(sizeof(FOG_COLORS) / sizeof(FOG_COLORS[0]));
 
-// The renderer starts before load_options runs, so "High Fidelity" and "HDR Output" alone are read from the file here.
+// The renderer starts before load_options runs, so "High Fidelity", "Modern Lighting" and "HDR Output" alone are read
+// from the file here. Float targets with either of the first two: High Fidelity can then be switched on with F7 in a game
+// started without it (the owner, 2026-12-10, after one: "I don't see a difference between high fidelity on and off").
+// Off, a float target draws the same picture (0.03 of 255 apart on average, level 168).
 extern "C" void jfg_read_float_target_option() {
     FILE* f = std::fopen(OPTIONS_FILE, "r");
     if (f == nullptr) return;
     char line[256];
+    bool hifi = false, modern = false;
     while (std::fgets(line, sizeof(line), f) != nullptr) {
-        if (std::strncmp(line, "high_fidelity=", 14) == 0) rt64_jfg_float_wanted.store(std::atoi(line + 14) != 0 ? 1 : 0, std::memory_order_relaxed);
+        if (std::strncmp(line, "high_fidelity=", 14) == 0) hifi = std::atoi(line + 14) != 0;
+        if (std::strncmp(line, "modern_lighting=", 16) == 0) modern = std::atoi(line + 16) != 0;
         if (std::strncmp(line, "hdr_output=", 11) == 0) rt64_jfg_hdr_wanted.store(std::atoi(line + 11) != 0 ? 1 : 0, std::memory_order_relaxed);
     }
     std::fclose(f);
+    rt64_jfg_float_wanted.store((hifi || modern) ? 1 : 0, std::memory_order_relaxed);
 }
 
 // Hands the renderer options to RT64 (read by its render thread every frame).
@@ -47,7 +53,7 @@ void push_render_options() {
     rt64_jfg_vignette_strength.store(g.vignette_strength / 100.0f, std::memory_order_relaxed);
     rt64_jfg_vignette_size.store(g.vignette_size / 100.0f, std::memory_order_relaxed);
     rt64_jfg_vignette.store(g.vignette ? 1 : 0, std::memory_order_relaxed);
-    rt64_jfg_float_wanted.store(g.high_fidelity ? 1 : 0, std::memory_order_relaxed);
+    rt64_jfg_float_wanted.store((g.high_fidelity || g.modern_lighting) ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_hdr_wanted.store(g.hdr_output ? 1 : 0, std::memory_order_relaxed);
     rt64_jfg_hdr_paper_white.store(float(g.hdr_paper_white), std::memory_order_relaxed);
     rt64_jfg_hdr_peak.store(float(std::max(g.hdr_peak, g.hdr_paper_white)), std::memory_order_relaxed);
