@@ -117,6 +117,8 @@ extern "C" int jfg_floyd_mouse_active(void) {
 // Alt / a click outside it). The cursor is captured (relative mouse mode) exactly then.
 extern "C" int jfg_mouse_keyboard_active(void) {
     if (jfg_floyd_mouse_active()) return 1;
+    // JFG-184: the planet map (front-end mode 17, in game mode 0) is a menu: the mouse points there (jfg_menu_mouse.cpp)
+    if (g_rdram != nullptr && !g_fly.active && rd8(ADDR_frontEndMode) == 17) return 0;
     return (g.mouse_keyboard || g_fly.active) && jfg_dual_stick_active() && dino::debug_ui::game_has_input() ? 1 : 0;
 }
 

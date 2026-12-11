@@ -14,7 +14,7 @@ are written here by hand and become that version's notes when it is released.
 
 ### Controls
 
-- With Mouse and keyboard on, the game's own menus take the mouse and the keys too. A click skips the logo screens (as START does). Pointing at an item on the main menu, the game select, the name keyboard, the options and the pause screen selects it, and a click opens it. Game names are typed on the keyboard (Backspace deletes, Enter ends). The wheel and the arrow keys or WASD move through any menu, Enter or Space is A, Backspace or a right-click is B and P is START. Esc still opens the port's own menu.
+- With Mouse and keyboard on, the game's own menus take the mouse and the keys too. A click skips the logo screens (as START does). Pointing at an item on the main menu, the game select, the name keyboard, the options, the pause screen, the planet map (L and R change the galaxy) and Yes / No questions selects it, and a click opens it. Game names are typed on the keyboard (Backspace deletes, Enter ends). The wheel and the arrow keys or WASD move through any menu, Enter or Space is A, Backspace or a right-click is B and P is START. Esc still opens the port's own menu.
 
 ## v1.3.2 (2026-10-30)
 

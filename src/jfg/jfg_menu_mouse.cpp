@@ -62,7 +62,8 @@ constexpr uint32_t ADDR_front_text = 0x800A51C8; // char**: the menu strings of 
 constexpr int FRONT_TEXT_COUNT = 540;
 
 // N64 buttons
-constexpr uint16_t BTN_A = 0x8000, BTN_B = 0x4000, BTN_Z = 0x2000, BTN_START = 0x1000, BTN_CL = 0x0002, BTN_CR = 0x0001;
+constexpr uint16_t BTN_A = 0x8000, BTN_B = 0x4000, BTN_Z = 0x2000, BTN_START = 0x1000, BTN_L = 0x0020, BTN_R = 0x0010,
+                   BTN_CL = 0x0002, BTN_CR = 0x0001;
 
 // Game variables (US). Overlay data is at the module's load address (runlinkIsModuleLoaded) plus the offset.
 constexpr uint32_t ADDR_mainMenuChoice = 0x800A5060; // s8: 0 play, 1 multiplayer, 2 options
@@ -75,7 +76,7 @@ constexpr uint32_t KB_KEY_SIZE = 8, KB_KEY_CHAR = 2;
 constexpr uint8_t KB_CHAR_DELETE = 1, KB_CHAR_END = 2;
 constexpr uint32_t PAUSE_SEL = 0x6D04, PAUSE_OPENING = 0x6D05; // module 18: the podium's selection, the page opening (-1)
 constexpr int TEXT_OPTIONS_FIRST = 308;                // front_text: the options page's eight labels (308-315)
-constexpr int TEXT_SAVE_GAME = 530;                    // front_text: "Save Game" under the pause podium
+constexpr int TEXT_SAVE_GAME = 530, TEXT_GAME_SAVED = 531; // front_text: "Save Game" under the pause podium, then "Game Saved"
 
 struct Item {
     int16_t x0, y0, x1, y1; // game 2D space (the framebuffer's pixels), x1 / y1 exclusive
@@ -315,7 +316,9 @@ std::vector<Item> merged_rows(int skip_id_from, int skip_id_to) {
 }
 
 // A text list: one string in a highlight colour, the others of the list in one other colour and the same font, in a
-// row or a column. The largest such set wins; its order (top to bottom, left to right) gives the indices.
+// row (same height) or a column (left edges, right edges or centres in line). Strings of that colour elsewhere, such
+// as a question above its answers, are left out. The largest such set wins; its order (top to bottom, left to right)
+// gives the indices.
 bool generic_list(Screen& s, const std::vector<Item>& items) {
     const size_t n = items.size();
     if (n < 2 || n > 48) return false;
@@ -330,24 +333,27 @@ bool generic_list(Screen& s, const std::vector<Item>& items) {
         for (const Item& b : items)
             if (b.colour != a.colour && b.font == a.font && std::find(colours.begin(), colours.end(), b.colour) == colours.end())
                 colours.push_back(b.colour);
-        for (uint32_t c : colours) {
-            std::vector<int> set{ (int)i };
-            for (size_t j = 0; j < n; j++) if (items[j].colour == c && items[j].font == a.font) set.push_back((int)j);
-            bool row = true, column = true;
-            const float ay = (a.y0 + a.y1) * 0.5f, ax = (a.x0 + a.x1) * 0.5f;
-            for (int k : set) {
-                const Item& b = items[k];
-                if (std::fabs((b.y0 + b.y1) * 0.5f - ay) > 3) row = false;
-                if (std::fabs((b.x0 + b.x1) * 0.5f - ax) > 60) column = false;
-            }
-            for (size_t p = 0; p < set.size() && (row || column); p++) // no two on one spot
-                for (size_t q = p + 1; q < set.size(); q++) {
-                    const Item& b = items[set[p]]; const Item& d = items[set[q]];
-                    if (row && std::abs(b.x0 - d.x0) < 4) row = false;
-                    if (column && std::abs(b.y0 - d.y0) < 4) column = false;
+        const float ay = (a.y0 + a.y1) * 0.5f;
+        for (uint32_t c : colours)
+            for (int shape = 0; shape < 4; shape++) { // 0: a row; 1, 2, 3: a column by left edge, right edge, centre
+                std::vector<int> set{ (int)i };
+                for (size_t j = 0; j < n; j++) {
+                    const Item& b = items[j];
+                    if (b.colour != c || b.font != a.font) continue;
+                    const bool in_line = shape == 0 ? std::fabs((b.y0 + b.y1) * 0.5f - ay) <= 3
+                                       : shape == 1 ? std::abs(b.x0 - a.x0) <= 4
+                                       : shape == 2 ? std::abs(b.x1 - a.x1) <= 4
+                                       : std::abs((b.x0 + b.x1) - (a.x0 + a.x1)) <= 8;
+                    if (in_line) set.push_back((int)j);
                 }
-            if ((row || column) && set.size() > best.size()) { best = set; best_sel = (int)i; }
-        }
+                bool ok = true;
+                for (size_t p = 0; p < set.size() && ok; p++) // no two on one spot
+                    for (size_t q = p + 1; q < set.size() && ok; q++) {
+                        const Item& b = items[set[p]]; const Item& d = items[set[q]];
+                        if (shape == 0 ? std::abs(b.x0 - d.x0) < 4 : std::abs(b.y0 - d.y0) < 4) ok = false;
+                    }
+                if (ok && set.size() > best.size()) { best = set; best_sel = (int)i; }
+            }
     }
     if (best.size() < 2) return false;
     std::sort(best.begin(), best.end(), [&](int p, int q) {
@@ -361,6 +367,40 @@ bool generic_list(Screen& s, const std::vector<Item>& items) {
         if (best[k] == best_sel) s.current = (int)k;
     }
     return true;
+}
+
+// The planet map: each planet's name, with its coordinates in a smaller font under it, drawn where the planet is on the
+// screen (the map scrolls to the chosen planet; names outside the map's window are drawn too, and clipped). The chosen
+// planet is the one name in its own colour. The planet itself is left of and below its name. L / R change the galaxy.
+constexpr float MAP_X0 = 40, MAP_Y0 = 32, MAP_X1 = 282, MAP_Y1 = 212; // the map's window
+void planet_map(Screen& s) {
+    s.name = "planet map";
+    s.kind = Kind::Steps;
+    std::vector<const Item*> names;
+    for (const Item& it : g_items) {
+        if (it.font != 2) continue;
+        for (const Item& c : g_items)
+            if (c.font != 2 && std::abs(c.x0 - (it.x0 - 3)) <= 2 && std::abs(c.y0 - (it.y0 + 21)) <= 2) { names.push_back(&it); break; }
+    }
+    const Item* chosen = nullptr;
+    for (const Item* a : names) {
+        int same = 0;
+        for (const Item* b : names) if (b->colour == a->colour) same++;
+        if (same == 1 && names.size() > 1) { chosen = a; break; }
+    }
+    if (names.size() == 1) chosen = names[0];
+    if (chosen != nullptr) {
+        s.current = (int)(chosen->ptr & 0x7FFFFFFF);
+        for (const Item* n : names) {
+            const float x0 = n->x0, y0 = n->y0;
+            if (x0 + 20 < MAP_X0 || x0 - 20 > MAP_X1 || y0 < MAP_Y0 || y0 > MAP_Y1) continue; // off the map's window
+            Target t{ x0 - 46, y0 - 6, (float)n->x1 + 2, y0 + 38, x0 - 30, y0 + 16, (int)(n->ptr & 0x7FFFFFFF), BTN_A, 0 };
+            s.targets.push_back(t);
+        }
+    }
+    for (const Item& it : g_items) // the galaxy arrows
+        if (it.font == 2 && it.y0 < 48 && it.text.size() == 1 && (it.text[0] == 'L' || it.text[0] == 'R'))
+            s.targets.push_back(item_box(it, -1, 6, 0, it.text[0] == 'L' ? BTN_L : BTN_R));
 }
 
 Screen read_screen(recomp_context* ctx, bool skippable) {
@@ -420,7 +460,11 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
             return s;
         }
     }
-    if (in_front && front == 5 && g_items.empty()) { // character select: the wheel turns the carousel, a click is A
+    if (front == 17) { // the planet map
+        planet_map(s);
+        return s;
+    }
+    if (in_front && (front == 5 || front == 6) && g_items.empty()) { // character select (one player, several): the wheel turns the carousel, a click is A
         s.name = "character select";
         s.wheel_sideways = true;
         return s;
@@ -444,7 +488,9 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
         }
     }
     if (pause != 0) { // the pause podium: seven icons around the hero, Save Game under it
-        if (const Item* save = item_with_id(TEXT_SAVE_GAME)) {
+        const Item* save = item_with_id(TEXT_SAVE_GAME);
+        if (save == nullptr) save = item_with_id(TEXT_GAME_SAVED);
+        if (save != nullptr) {
             const uint32_t o18 = call_game(runlinkIsModuleLoaded, ctx, { 18u });
             if (valid_ptr(o18)) {
                 s.name = "pause";
@@ -565,7 +611,7 @@ bool menu_layer_wanted(bool skippable) {
     if (!g.mouse_keyboard || g_rdram == nullptr || g_fly.active) return false;
     if (dino::input::game_input_disabled() || !dino::debug_ui::game_has_input()) return false;
     if (jfg_mouse_keyboard_active()) return false; // gameplay: the mouse aims and fires
-    return rd32(ADDR_mainGameMode) != 0 || (int8_t)rd8(ADDR_pauseMode) != 0 || skippable;
+    return rd32(ADDR_mainGameMode) != 0 || (int8_t)rd8(ADDR_pauseMode) != 0 || skippable || rd8(ADDR_frontEndMode) == 17;
 }
 
 // Main loop tick, right after joyRead (jfg_after_joy), game thread.
@@ -598,8 +644,8 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
     }
     debug_mouse_tick();
     const bool debug_mouse = !g_debug_steps.empty();
-    const bool active = menu_layer_wanted(skippable) || (debug_mouse && rd32(ADDR_mainGameMode) != 0) ||
-                        (debug_mouse && ((int8_t)rd8(ADDR_pauseMode) != 0 || skippable));
+    const bool active = menu_layer_wanted(skippable) || (debug_mouse && (rd32(ADDR_mainGameMode) != 0 ||
+                        (int8_t)rd8(ADDR_pauseMode) != 0 || skippable || rd8(ADDR_frontEndMode) == 17));
     g_record = active || g_log;
     if (g_log) log_items("draw");
     if (active != g_active.load(std::memory_order_relaxed)) {
