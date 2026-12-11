@@ -276,6 +276,7 @@ struct Screen {
     const char* name = "none";
     Kind kind = Kind::None;
     bool wheel_sideways = false; // the wheel steps left / right (a volume bar)
+    bool carousel = false;       // character select: a click on a hero at the side turns the carousel to them
     int current = -1;
     std::vector<Target> targets;
     uint32_t kb = 0; // module 42's address (game select and name keyboard)
@@ -437,6 +438,15 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
     const int front = rd8(ADDR_frontEndMode);
     const int pause = (int8_t)rd8(ADDR_pauseMode);
     const bool in_front = rd32(ADDR_mainGameMode) != 0;
+    // the planet map: front-end mode 17 from the ship, or opened from the pause screen's Map (in the pause's mode),
+    // known there by the galaxy's L / R arrows at the top
+    bool galaxy_arrows = false;
+    for (const Item& it : g_items)
+        if (it.font == 2 && it.y0 < 48 && it.text.size() == 1 && it.text[0] == 'R') galaxy_arrows = true;
+    if (front == 17 || galaxy_arrows) {
+        planet_map(s);
+        return s;
+    }
     if (in_front && front == 3) { // the main menu: three labels, each under its icon
         std::vector<const Item*> labels;
         for (const Item& it : g_items) if (it.y0 >= 200 && it.y0 < 236) labels.push_back(&it);
@@ -498,13 +508,10 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
             return s;
         }
     }
-    if (front == 17) { // the planet map
-        planet_map(s);
-        return s;
-    }
     if (in_front && (front == 5 || front == 6) && g_items.empty()) { // character select (one player, several): the wheel turns the carousel, a click is A
         s.name = "character select";
         s.wheel_sideways = true;
+        s.carousel = true;
         return s;
     }
     if ((in_front && front == 4) || pause != 0) { // options (front end or pause): eight icons, the chosen one's label in the middle
@@ -586,6 +593,7 @@ const Target* target_of(const Screen& s, int index) {
 // One stick step at a time toward the target, waiting for the game to move its selection before the next; given up
 // when the selection stops moving (an item the game skips, a locked one) or after too many steps.
 constexpr int CLICK_DELAY = 6;
+constexpr float CAROUSEL_LEFT = 115, CAROUSEL_RIGHT = 205; // character select: the side heroes stand beyond these
 struct Nav {
     bool on = false;
     int target = -1;
@@ -792,6 +800,10 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
         case Ev::Click: {
             g_wanted = -100;
             if (screen.kind == Kind::Skip) { tap(BTN_START); break; } // logo screens and cutscenes: START skips
+            if (screen.carousel && (e.x < CAROUSEL_LEFT || e.x > CAROUSEL_RIGHT)) { // a hero at the side: turn to them
+                tap(0, e.x < CAROUSEL_LEFT ? -80 : 80, 0);
+                break;
+            }
             if (screen.kind == Kind::None) { tap(BTN_A); break; }    // a screen without known targets: A
             const Target* t = target_at(screen, e.x, e.y);
             if (t == nullptr) break;

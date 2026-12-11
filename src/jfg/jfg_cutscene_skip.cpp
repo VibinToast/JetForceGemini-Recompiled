@@ -67,7 +67,8 @@ bool g_title_reached = false;
 bool in_front_end_scene() {
     const int level = (int16_t)rd16(ADDR_currentLevel);
     if (rd32(ADDR_mainGameMode) == 0) return false;
-    if (level == LEVEL_TITLE) g_title_reached = true;
+    // the title scene changes with the game's progress (348 with a later file): its main menu (mode 3) counts too
+    if (level == LEVEL_TITLE || rd8(ADDR_frontEndMode) == 3) g_title_reached = true;
     return level == LEVEL_SPLASH && !g_title_reached;
 }
 inline bool skippable_scene() { return in_cutscene() || in_front_end_scene(); }
