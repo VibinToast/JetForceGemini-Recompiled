@@ -322,7 +322,10 @@ JFG_WRAP(fontInit) {
     g_jp_ready = true;
 }
 
+namespace jfg { void menu_text_drawn(uint8_t* rdram, recomp_context* ctx); } // jfg_menu_mouse.cpp
+
 JFG_WRAP(func_8006FD98_70998) {
+    jfg::menu_text_drawn(rdram, ctx); // JFG-184: menu hit boxes
     JfgCaller::Scope scope(g_render, ctx, RENDER_FRAME);
     func_8006FD98_70998_orig(rdram, ctx);
 }

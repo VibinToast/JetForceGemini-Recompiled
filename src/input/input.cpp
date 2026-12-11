@@ -18,6 +18,8 @@
 extern "C" int jfg_mouse_keyboard_active(void);
 extern "C" void jfg_mouse_motion(int dx, int dy);
 extern "C" void jfg_mouse_wheel(int notches);
+extern "C" int jfg_menu_sdl_event(const SDL_Event* event); // JFG-184: src/jfg/jfg_menu_mouse.cpp
+extern "C" int jfg_menu_input_active(void);
 
 constexpr float axis_threshold = 0.5f;
 
@@ -185,6 +187,12 @@ bool should_override_keystate(SDL_Scancode key, SDL_Keymod mod) {
 }
 
 bool sdl_event_filter(void* userdata, SDL_Event* event) {
+    // JFG-184: the game's own menus take mouse and keyboard (the mouse position is tracked always, the rest only
+    // while a game menu is up and no port menu is open).
+    if (scanning_device == dino::input::InputDevice::COUNT &&
+        !(event->type == SDL_KEYDOWN && ((event->key.keysym.mod & KMOD_ALT) || dino::debug_ui::want_capture_keyboard()))) {
+        jfg_menu_sdl_event(event);
+    }
     switch (event->type) {
     case SDL_EventType::SDL_KEYDOWN:
         {
@@ -423,6 +431,8 @@ void dino::input::handle_events() {
         bool cursor_locked = (dino::input::get_mouse_sensitivity() != 0) && !dino::input::game_input_disabled() && ultramodern::is_game_started();
         // JFG: mouse and keyboard controls capture the mouse during gameplay.
         cursor_locked = cursor_locked || (jfg_mouse_keyboard_active() != 0 && !dino::input::game_input_disabled());
+        // JFG-184: the game's own menus take the mouse as a pointer.
+        if (jfg_menu_input_active() != 0) cursor_locked = false;
 
         // Hide the cursor based on its enable state, but override visibility to false if the cursor is locked.
         bool cursor_visible = cursor_enabled;

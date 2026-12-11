@@ -1,0 +1,788 @@
+// Jet Force Gemini port: mouse and keyboard in the game's own menus (JFG-184), with the Mouse and keyboard option on.
+//
+// The game's menus read a controller only: every screen takes its steps from func_80059A98_5A698 (the stick past +-35
+// with key repeat, into frontJoyDx / frontJoyDy) and its buttons from the pressed-button state or joyGetPressed. So
+// the mouse and keys drive a virtual controller here: a click, a key or a hovered item turns into short taps of N64
+// buttons and of the stick, which src/input/controls.cpp adds to the real controller's state when the game polls it.
+// The game sees an ordinary controller and runs its own logic (sounds, animations, checks).
+//
+// Where the items are: nearly every menu screen draws its text with fontPrintXY / fontPrintWindowXY, which end in the
+// text renderer func_8006FD98_70998 (wrapped in jfg_locale.cpp). Each drawn string is recorded with its rectangle in
+// the game's 2D space and its colour (menu_text_drawn). Text lists take their hit boxes from that, and their selection
+// from the one string drawn in a highlight colour (generic_list). The screens made of pictures (the main menu's icons,
+// the game slots, the name keyboard, the options and pause icons) have their places measured once and their selection
+// read from the game's own variable (see read_screen). Hovering a target moves the game's selection there one stick
+// step at a time (Nav); a click on it also presses A. The name keyboard is the exception: its cursor is set directly,
+// so typed letters land at once.
+//
+// Keys in the menus: arrows or WASD move, Enter or Space is A, Backspace is B, P is START, Q / E are C-left / C-right;
+// Esc stays the port's own menu. On the name keyboard the letter and digit keys type, Backspace deletes, Enter ends.
+//
+// Test switches: JFG_DEBUG_MENU=1 logs every change of the drawn menu (strings, rectangles, colours, the screen read);
+// JFG_DEBUG_MOUSE_INPUT="secs,x,y,buttons[:text];..." moves a virtual mouse to the game's 2D point x,y (320x240 space)
+// at secs seconds after launch (0,0: no move) and acts. Buttons: 1 left click, 2 right click, 4 / 8 wheel up / down,
+// 16 types the text after the colon, 32 Enter (A), 64 Backspace (B), 128 Backspace on the name keyboard, 256 / 512 /
+// 1024 / 2048 a stick step right / left / up / down, 4096 a RAM dump (JFG_DEBUG_MENU_DUMP_DIR), 8192 START, 16384 /
+// 32768 C-left / C-right, 65536 Enter on the name keyboard. They go through the same path as the real mouse and keys.
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "common/sdl.hpp"
+#include "debug_ui/debug_ui.hpp"
+#include "input/input.hpp"
+#include "jfg_game.h"
+#include "jfg_hooks.h"
+#include "jfg_options.h"
+#include "jfg_port.h"
+#include "jfg_rt64.h"
+
+extern "C" void fontStringWidth(uint8_t* rdram, recomp_context* ctx);
+extern "C" void viGetCurrentSize(uint8_t* rdram, recomp_context* ctx);
+extern "C" void runlinkIsModuleLoaded(uint8_t* rdram, recomp_context* ctx);
+extern "C" int jfg_mouse_keyboard_active(void);
+
+namespace jfg {
+
+namespace {
+
+constexpr uint32_t ADDR_Window = 0x80103FA8; // the text windows (boxes): window 0 is the whole screen
+constexpr uint32_t ADDR_Font = 0x80103BA4;   // the font table pointer (0x10 bytes a font; +1 the line height)
+constexpr uint32_t FONT_SIZE = 0x10;
+constexpr uint32_t ADDR_front_text = 0x800A51C8; // char**: the menu strings of the current language
+constexpr int FRONT_TEXT_COUNT = 540;
+
+// N64 buttons
+constexpr uint16_t BTN_A = 0x8000, BTN_B = 0x4000, BTN_Z = 0x2000, BTN_START = 0x1000, BTN_CL = 0x0002, BTN_CR = 0x0001;
+
+// Game variables (US). Overlay data is at the module's load address (runlinkIsModuleLoaded) plus the offset.
+constexpr uint32_t ADDR_mainMenuChoice = 0x800A5060; // s8: 0 play, 1 multiplayer, 2 options
+// module 42 (game select and name keyboard): the cursor key, the keys, the slot, the slot's option (play, copy, erase),
+// the screen's state (0 slots, 1 keyboard, 4 the slot's options, 3 / 7 on the way between)
+constexpr uint32_t KB_CURSOR = 0x2CB8, KB_KEYS = 0x2CBC, KB_SLOT = 0x2F5E, KB_OPTION = 0x2F5F, KB_STATE = 0x2FA0;
+constexpr int KB_STATE_SLOTS = 0, KB_STATE_KEYBOARD = 1, KB_STATE_OPTIONS = 4;
+constexpr int KB_KEY_COUNT = 41;                       // 4 rows of 10, then END (40); 8-byte records, the letter at +2
+constexpr uint32_t KB_KEY_SIZE = 8, KB_KEY_CHAR = 2;
+constexpr uint8_t KB_CHAR_DELETE = 1, KB_CHAR_END = 2;
+constexpr uint32_t PAUSE_SEL = 0x6D04, PAUSE_OPENING = 0x6D05; // module 18: the podium's selection, the page opening (-1)
+constexpr int TEXT_OPTIONS_FIRST = 308;                // front_text: the options page's eight labels (308-315)
+constexpr int TEXT_SAVE_GAME = 530;                    // front_text: "Save Game" under the pause podium
+
+struct Item {
+    int16_t x0, y0, x1, y1; // game 2D space (the framebuffer's pixels), x1 / y1 exclusive
+    uint32_t colour;        // RGBA
+    uint8_t opacity, font;
+    uint32_t ptr;           // the string's address
+    int id;                 // its number in the menu text table front_text, or -1 (set at the tick)
+    std::string text;
+};
+
+std::vector<Item> g_drawing; // strings drawn since the last tick (game thread)
+std::vector<Item> g_items;   // the last complete frame's
+bool g_record = false;       // recording wanted (the option or the log)
+uint32_t g_fb_w = 320, g_fb_h = 240; // the game's 2D space this tick
+
+const bool g_log = std::getenv("JFG_DEBUG_MENU") != nullptr;
+
+// --- input thread -> game thread ---------------------------------------------------------------------------------
+enum class Ev : uint8_t { Click, RightClick, Wheel, Confirm, Back, Prev, Next, Text, Backspace, Step, Start, Enter };
+struct Event { Ev kind; int value; float x, y; }; // x, y: game 2D space; value: wheel notches or a character
+std::mutex g_events_mutex;
+std::deque<Event> g_events;
+std::atomic<float> g_mouse_x{ -1 }, g_mouse_y{ -1 }; // game 2D space, -1 = outside / unknown
+std::atomic<uint32_t> g_mouse_moves{ 0 };            // count of motion events (hover only follows real movement)
+
+// --- game thread -> input thread -----------------------------------------------------------------------------------
+std::atomic<bool> g_active{ false };     // the menu layer is on (game thread decides each tick)
+std::atomic<bool> g_typing{ false };     // the name keyboard is up: letter keys type
+std::atomic<uint32_t> g_virtual{ 0 };    // N64 buttons (low 16), stick x (s8, bits 16-23), stick y (s8, bits 24-31)
+
+void push_event(Ev kind, int value = 0, float x = -1, float y = -1) {
+    std::lock_guard lock(g_events_mutex);
+    if (g_events.size() < 64) g_events.push_back({ kind, value, x, y });
+}
+
+// Window pixels -> the game's 2D space. RT64 shows the framebuffer in viewX/Y/Width/Height; the game's 2D is drawn at
+// the picture's vertical scale and centred (in widescreen the 3D widens, 2D stays in the middle).
+bool window_to_game(float wx, float wy, float& gx, float& gy) {
+    const RT64JfgPresentInfo& info = rt64_jfg_present_info;
+    if (info.fbWidth == 0 || info.fbHeight == 0 || info.viewHeight <= 0.0f) return false;
+    const float scale = info.viewHeight / (float)info.fbHeight;
+    const float cx = info.viewX + info.viewWidth * 0.5f;
+    gx = (float)info.fbWidth * 0.5f + (wx - cx) / scale;
+    gy = (wy - info.viewY) / scale;
+    // to the 320x240 space the menus use
+    gx *= 320.0f / (float)info.fbWidth;
+    gy *= 240.0f / (float)info.fbHeight;
+    return true;
+}
+
+// --- the virtual controller: taps -------------------------------------------------------------------------------------
+// A tap holds buttons or the stick for HOLD ticks, then lets go for GAP ticks, so the game sees one press (and the
+// menus' stick repeat one step).
+constexpr int HOLD = 2, GAP = 2;
+struct Tap { uint16_t buttons; int8_t sx, sy; uint32_t write_addr; uint32_t write_value; }; // write: a word set as it starts
+std::deque<Tap> g_taps;
+int g_tap_ticks = 0; // >0 holding, <0 gap
+Tap g_tap_now{};
+
+void tap(uint16_t buttons, int sx = 0, int sy = 0, uint32_t write_addr = 0, uint32_t write_value = 0) {
+    if (g_taps.size() < 64) g_taps.push_back({ buttons, (int8_t)sx, (int8_t)sy, write_addr, write_value });
+}
+
+void taps_tick() {
+    if (g_tap_ticks > 0) {
+        if (--g_tap_ticks == 0) { g_tap_now = {}; g_tap_ticks = -GAP; }
+    }
+    else if (g_tap_ticks < 0) {
+        ++g_tap_ticks;
+    }
+    if (g_tap_ticks == 0 && !g_taps.empty()) {
+        g_tap_now = g_taps.front(); g_taps.pop_front(); g_tap_ticks = HOLD;
+        if (g_tap_now.write_addr != 0) wr32(g_tap_now.write_addr, g_tap_now.write_value);
+    }
+    g_virtual.store((uint32_t)g_tap_now.buttons | ((uint32_t)(uint8_t)g_tap_now.sx << 16) | ((uint32_t)(uint8_t)g_tap_now.sy << 24),
+                    std::memory_order_relaxed);
+}
+
+bool taps_idle() { return g_tap_ticks == 0 && g_taps.empty(); }
+
+void taps_clear() { g_taps.clear(); g_tap_ticks = 0; g_tap_now = {}; g_virtual.store(0, std::memory_order_relaxed); }
+
+// --- debug mouse (JFG_DEBUG_MOUSE_INPUT) ---------------------------------------------------------------------------------
+struct DebugStep { float t, x, y; unsigned buttons; std::string text; bool done; };
+bool g_dump_request = false;
+std::vector<DebugStep> g_debug_steps;
+void debug_mouse_tick() {
+    static bool parsed = false;
+    static const auto start = std::chrono::steady_clock::now();
+    if (!parsed) {
+        parsed = true;
+        if (const char* s = std::getenv("JFG_DEBUG_MOUSE_INPUT")) {
+            for (const char* p = s; *p; ) {
+                DebugStep st{}; int n = 0;
+                if (std::sscanf(p, "%f,%f,%f,%u%n", &st.t, &st.x, &st.y, &st.buttons, &n) >= 4) {
+                    const char* q = p + n;
+                    if (*q == ':') { ++q; while (*q && *q != ';') st.text += *q++; }
+                    g_debug_steps.push_back(st);
+                }
+                const char* q = std::strchr(p, ';'); if (q == nullptr) break; p = q + 1;
+            }
+        }
+    }
+    const float now = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+    for (DebugStep& st : g_debug_steps) {
+        if (st.done || now < st.t) continue;
+        st.done = true;
+        if (g_log) std::fprintf(stderr, "[menu] debug mouse %.1f s: %.0f,%.0f buttons %u %s\n", now, st.x, st.y, st.buttons, st.text.c_str());
+        if (st.x > 0 || st.y > 0) {
+            g_mouse_x.store(st.x); g_mouse_y.store(st.y); g_mouse_moves.fetch_add(1);
+        }
+        if (st.buttons & 1) push_event(Ev::Click, 0, st.x, st.y);
+        if (st.buttons & 2) push_event(Ev::RightClick, 0, st.x, st.y);
+        if (st.buttons & 4) push_event(Ev::Wheel, 1);
+        if (st.buttons & 8) push_event(Ev::Wheel, -1);
+        if (st.buttons & 32) push_event(Ev::Confirm);
+        if (st.buttons & 64) push_event(Ev::Back);
+        if (st.buttons & 128) push_event(Ev::Backspace);
+        if (st.buttons & 65536) push_event(Ev::Enter);
+        if (st.buttons & 16) for (char c : st.text) push_event(Ev::Text, (unsigned char)c);
+        if (st.buttons & 256) push_event(Ev::Step, 0, 1, 0);
+        if (st.buttons & 512) push_event(Ev::Step, 0, -1, 0);
+        if (st.buttons & 1024) push_event(Ev::Step, 0, 0, 1);
+        if (st.buttons & 2048) push_event(Ev::Step, 0, 0, -1);
+        if (st.buttons & 4096) g_dump_request = true;
+        if (st.buttons & 8192) push_event(Ev::Start);
+        if (st.buttons & 16384) push_event(Ev::Prev);
+        if (st.buttons & 32768) push_event(Ev::Next);
+    }
+}
+
+// JFG_DEBUG_MOUSE_INPUT button 4096: the whole RDRAM to JFG_DEBUG_MENU_DUMP_DIR\dump_<n>.bin (as the recompiler keeps
+// it: 32-bit words in host order), with the load addresses of the menu overlays in the log. For finding a screen's
+// selection variable by comparing dumps taken around steps.
+void dump_ram(recomp_context* ctx) {
+    static int n = 0;
+    const char* dir = std::getenv("JFG_DEBUG_MENU_DUMP_DIR");
+    if (dir == nullptr) return;
+    char path[512];
+    std::snprintf(path, sizeof path, "%s\\dump_%d.bin", dir, n);
+    if (FILE* f = std::fopen(path, "wb")) { std::fwrite(g_rdram, 1, 0x800000, f); std::fclose(f); }
+    std::string mods;
+    for (int m : { 9, 12, 14, 18, 19, 37, 42, 57, 58, 59, 63 }) {
+        char b[32]; std::snprintf(b, sizeof b, " %d=%08X", m, call_game(runlinkIsModuleLoaded, ctx, { (uint32_t)m }));
+        mods += b;
+    }
+    std::fprintf(stderr, "[menu] dump %d: front %d pause %d modules%s\n", n, (int)rd8(ADDR_frontEndMode), (int)(int8_t)rd8(ADDR_pauseMode), mods.c_str());
+    n++;
+}
+
+// --- the log ------------------------------------------------------------------------------------------------------------
+std::string g_last_log;
+void log_items(const char* why) {
+    std::string s;
+    char buf[256];
+    std::snprintf(buf, sizeof buf, "[menu] %s: game mode %d front %d pause %d level %d fb %ux%u\n", why,
+        (int)rd32(ADDR_mainGameMode), (int)rd8(ADDR_frontEndMode), (int)(int8_t)rd8(ADDR_pauseMode),
+        (int)(int16_t)rd16(ADDR_currentLevel), g_fb_w, g_fb_h);
+    s += buf;
+    for (const Item& it : g_items) {
+        std::snprintf(buf, sizeof buf, "[menu]   %4d,%4d %4d,%4d col %08X font %u id %3d \"%s\"\n", it.x0, it.y0, it.x1, it.y1,
+            it.colour, it.font, it.id, it.text.c_str()); // not the opacity: fades would log every frame
+        s += buf;
+    }
+    if (s == g_last_log) return;
+    g_last_log = s;
+    std::fputs(s.c_str(), stderr);
+}
+
+// --- screens ------------------------------------------------------------------------------------------------------------
+// A target: a hit box (320x240 space) and the selection value the game gives it. A click on it moves the selection
+// there and presses `press`; one with `direct` set presses that button at once, without moving the selection.
+struct Target {
+    float x0, y0, x1, y1;
+    float cx, cy;     // centre: the stick steps toward it
+    int index;
+    uint16_t press;
+    uint16_t direct;
+};
+enum class Kind : uint8_t {
+    None,     // nothing known on the screen: a click presses A
+    Skip,     // a logo screen or cutscene: a click presses START
+    Steps,    // targets reached with stick steps
+    Keyboard, // the name keyboard: the cursor is set directly
+};
+struct Screen {
+    const char* name = "none";
+    Kind kind = Kind::None;
+    bool wheel_sideways = false; // the wheel steps left / right (a volume bar)
+    int current = -1;
+    std::vector<Target> targets;
+    uint32_t kb = 0; // module 42's address (game select and name keyboard)
+};
+
+Target box(float cx, float cy, float hw, float hh, int index, uint16_t press = BTN_A, uint16_t direct = 0) {
+    return { cx - hw, cy - hh, cx + hw, cy + hh, cx, cy, index, press, direct };
+}
+Target item_box(const Item& it, int index, float pad, uint16_t press = BTN_A, uint16_t direct = 0) {
+    return { it.x0 - pad, it.y0 - pad, it.x1 + pad, it.y1 + pad, (it.x0 + it.x1) * 0.5f, (it.y0 + it.y1) * 0.5f, index, press, direct };
+}
+const Item* item_with_id(int id) {
+    for (const Item& it : g_items) if (it.id == id) return &it;
+    return nullptr;
+}
+
+// Measured places (320x240) of the pictures: the menus are 3D models, not text.
+constexpr float SLOT_X[6] = { 88, 117, 145, 174, 203, 232 }, SLOT_Y = 184; // game select: the six game slots
+constexpr float GAME_OPTION_X[3] = { 105, 179, 216 }, GAME_OPTION_Y = 187;  // a used slot: play, copy, erase
+constexpr float KEY_XY[KB_KEY_COUNT][2] = {                                // the name keyboard (curved rows)
+    {84,102}, {101,98}, {118,94}, {136,91}, {152,89}, {169,89}, {185,91}, {202,94}, {220,98}, {237,102},
+    {80,117}, {98,113}, {117,110}, {135,105}, {151,103}, {169,103}, {186,105}, {204,110}, {222,113}, {241,117},
+    {76,132}, {95,128}, {115,123}, {134,120}, {151,117}, {170,117}, {187,120}, {205,124}, {225,128}, {244,132},
+    {72,150}, {93,145}, {113,141}, {132,136}, {151,133}, {170,133}, {188,136}, {207,141}, {226,145}, {247,150},
+    {161,149} };
+constexpr float GRID_X[2] = { 86, 235 };                       // the options page and the pause podium: two columns
+constexpr float OPTIONS_Y[4] = { 71, 103, 137, 171 }, PAUSE_Y[4] = { 65, 94, 123, 151 };
+
+// Strings drawn side by side in one colour (a list row drawn in pieces, "1 - " then a name) become one item.
+std::vector<Item> merged_rows(int skip_id_from, int skip_id_to) {
+    std::vector<Item> items;
+    for (const Item& it : g_items) if (it.id < skip_id_from || it.id > skip_id_to) items.push_back(it);
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.y0 != b.y0 ? a.y0 < b.y0 : a.x0 < b.x0; });
+    std::vector<Item> out;
+    for (const Item& it : items) {
+        if (!out.empty()) {
+            Item& last = out.back();
+            if (std::abs(last.y0 - it.y0) <= 1 && last.colour == it.colour && last.font == it.font && it.x0 >= last.x0 &&
+                it.x0 - last.x1 <= 10) {
+                last.x1 = std::max(last.x1, it.x1);
+                last.text += it.text;
+                continue;
+            }
+        }
+        out.push_back(it);
+    }
+    return out;
+}
+
+// A text list: one string in a highlight colour, the others of the list in one other colour and the same font, in a
+// row or a column. The largest such set wins; its order (top to bottom, left to right) gives the indices.
+bool generic_list(Screen& s, const std::vector<Item>& items) {
+    const size_t n = items.size();
+    if (n < 2 || n > 48) return false;
+    std::vector<int> best;
+    int best_sel = -1;
+    for (size_t i = 0; i < n; i++) {
+        const Item& a = items[i];
+        bool unique = true;
+        for (size_t j = 0; j < n && unique; j++) if (j != i && items[j].colour == a.colour) unique = false;
+        if (!unique) continue;
+        std::vector<uint32_t> colours;
+        for (const Item& b : items)
+            if (b.colour != a.colour && b.font == a.font && std::find(colours.begin(), colours.end(), b.colour) == colours.end())
+                colours.push_back(b.colour);
+        for (uint32_t c : colours) {
+            std::vector<int> set{ (int)i };
+            for (size_t j = 0; j < n; j++) if (items[j].colour == c && items[j].font == a.font) set.push_back((int)j);
+            bool row = true, column = true;
+            const float ay = (a.y0 + a.y1) * 0.5f, ax = (a.x0 + a.x1) * 0.5f;
+            for (int k : set) {
+                const Item& b = items[k];
+                if (std::fabs((b.y0 + b.y1) * 0.5f - ay) > 3) row = false;
+                if (std::fabs((b.x0 + b.x1) * 0.5f - ax) > 60) column = false;
+            }
+            for (size_t p = 0; p < set.size() && (row || column); p++) // no two on one spot
+                for (size_t q = p + 1; q < set.size(); q++) {
+                    const Item& b = items[set[p]]; const Item& d = items[set[q]];
+                    if (row && std::abs(b.x0 - d.x0) < 4) row = false;
+                    if (column && std::abs(b.y0 - d.y0) < 4) column = false;
+                }
+            if ((row || column) && set.size() > best.size()) { best = set; best_sel = (int)i; }
+        }
+    }
+    if (best.size() < 2) return false;
+    std::sort(best.begin(), best.end(), [&](int p, int q) {
+        const Item& a = items[p]; const Item& b = items[q];
+        return a.y0 != b.y0 ? a.y0 < b.y0 : a.x0 < b.x0;
+    });
+    s.name = "list";
+    s.kind = Kind::Steps;
+    for (size_t k = 0; k < best.size(); k++) {
+        s.targets.push_back(item_box(items[best[k]], (int)k, 3));
+        if (best[k] == best_sel) s.current = (int)k;
+    }
+    return true;
+}
+
+Screen read_screen(recomp_context* ctx, bool skippable) {
+    Screen s;
+    if (skippable) { s.name = "skip"; s.kind = Kind::Skip; return s; }
+    const int front = rd8(ADDR_frontEndMode);
+    const int pause = (int8_t)rd8(ADDR_pauseMode);
+    const bool in_front = rd32(ADDR_mainGameMode) != 0;
+    if (in_front && front == 3) { // the main menu: three labels, each under its icon
+        std::vector<const Item*> labels;
+        for (const Item& it : g_items) if (it.y0 >= 200 && it.y0 < 236) labels.push_back(&it);
+        if (labels.size() == 3) {
+            std::sort(labels.begin(), labels.end(), [](const Item* a, const Item* b) { return a->x0 < b->x0; });
+            s.name = "main menu";
+            s.kind = Kind::Steps;
+            s.current = (int8_t)rd8(ADDR_mainMenuChoice);
+            for (int i = 0; i < 3; i++) {
+                const Item& it = *labels[i];
+                s.targets.push_back({ it.x0 - 12.0f, 165, it.x1 + 12.0f, 234, (it.x0 + it.x1) * 0.5f, 200, i, BTN_A, 0 });
+            }
+            return s;
+        }
+    }
+    if (in_front && front == 24) { // game select and the name keyboard
+        const uint32_t kb = call_game(runlinkIsModuleLoaded, ctx, { 42u });
+        if (valid_ptr(kb)) {
+            s.kb = kb;
+            const int state = rd8(kb + KB_STATE);
+            if (state == KB_STATE_OPTIONS) {
+                s.name = "game options";
+                s.kind = Kind::Steps;
+                s.current = rd8(kb + KB_OPTION);
+                for (int i = 0; i < 3; i++) s.targets.push_back(box(GAME_OPTION_X[i], GAME_OPTION_Y, 12, 12, i));
+                for (const Item& it : g_items) // the chosen option's name: A
+                    if (it.y0 >= 95 && it.y0 < 150) s.targets.push_back(item_box(it, s.current, 3));
+                return s;
+            }
+            if (state != KB_STATE_SLOTS && state != KB_STATE_KEYBOARD) {
+                s.name = "game select";
+                if (state == 3 || state == 7) { s.kind = Kind::Steps; return s; } // on the way: clicks wait
+                generic_list(s, merged_rows(-1, -1));
+                return s;
+            }
+            if (state == KB_STATE_KEYBOARD) {
+                s.name = "name keyboard";
+                s.kind = Kind::Keyboard;
+                s.current = (int)rd32(kb + KB_CURSOR);
+                for (int i = 0; i < KB_KEY_COUNT; i++) s.targets.push_back(box(KEY_XY[i][0], KEY_XY[i][1], i == 40 ? 14.0f : 8.5f, 7.5f, i));
+            } else {
+                s.name = "game select";
+                s.kind = Kind::Steps;
+                s.current = rd8(kb + KB_SLOT);
+                for (int i = 0; i < 6; i++) s.targets.push_back(box(SLOT_X[i], SLOT_Y, 13, 12, i));
+                for (const Item& it : g_items) // the chosen game's name and time: A
+                    if (it.y0 >= 95 && it.y0 < 150) s.targets.push_back(item_box(it, s.current, 3));
+            }
+            return s;
+        }
+    }
+    if (in_front && front == 5 && g_items.empty()) { // character select: the wheel turns the carousel, a click is A
+        s.name = "character select";
+        s.wheel_sideways = true;
+        return s;
+    }
+    if ((in_front && front == 4) || pause != 0) { // options (front end or pause): eight icons, the chosen one's label in the middle
+        for (int k = 0; k < 8; k++) {
+            if (const Item* label = item_with_id(TEXT_OPTIONS_FIRST + k)) {
+                if (label->y0 < 113 || label->y0 > 119) { // a page of its own (or on its way): the label moved up
+                    s.name = "option page";
+                    if (k == 2 || k == 4) { s.name = "volume"; s.wheel_sideways = true; return s; }
+                    generic_list(s, merged_rows(TEXT_OPTIONS_FIRST, TEXT_OPTIONS_FIRST + 7));
+                    return s;
+                }
+                s.name = "options";
+                s.kind = Kind::Steps;
+                s.current = k;
+                for (int i = 0; i < 8; i++) s.targets.push_back(box(GRID_X[i & 1], OPTIONS_Y[i >> 1], 15, 15, i));
+                s.targets.push_back(item_box(*label, k, 4));
+                return s;
+            }
+        }
+    }
+    if (pause != 0) { // the pause podium: seven icons around the hero, Save Game under it
+        if (const Item* save = item_with_id(TEXT_SAVE_GAME)) {
+            const uint32_t o18 = call_game(runlinkIsModuleLoaded, ctx, { 18u });
+            if (valid_ptr(o18)) {
+                s.name = "pause";
+                if ((int8_t)rd8(o18 + PAUSE_OPENING) != -1) { s.kind = Kind::Steps; return s; } // a page is opening: hands off
+                s.kind = Kind::Steps;
+                s.current = (int8_t)rd8(o18 + PAUSE_SEL);
+                for (int i = 0; i < 7; i++) s.targets.push_back(box(GRID_X[i & 1], PAUSE_Y[i >> 1], 14, 14, i));
+                s.targets.push_back(item_box(*save, -1, 4, 0, BTN_Z));
+                for (const Item& it : g_items) // the chosen page's name above Save Game
+                    if (&it != save && it.y0 >= 160 && it.y0 < 192) s.targets.push_back(item_box(it, s.current, 4));
+                return s;
+            }
+        }
+    }
+    generic_list(s, merged_rows(-1, -1));
+    return s;
+}
+
+const Target* target_at(const Screen& s, float x, float y) {
+    for (const Target& t : s.targets) if (x >= t.x0 && x < t.x1 && y >= t.y0 && y < t.y1) return &t;
+    return nullptr;
+}
+const Target* target_of(const Screen& s, int index) {
+    for (const Target& t : s.targets) if (t.index == index && t.direct == 0) return &t;
+    return nullptr;
+}
+
+// --- moving the selection ---------------------------------------------------------------------------------------------
+// One stick step at a time toward the target, waiting for the game to move its selection before the next; given up
+// when the selection stops moving (an item the game skips, a locked one) or after too many steps.
+struct Nav {
+    bool on = false;
+    int target = -1;
+    uint16_t press = 0;
+    int steps = 0, stuck = 0, wait = 0, before = -1;
+    const char* screen = "";
+};
+Nav g_nav;
+
+void nav_start(const Screen& s, int target, uint16_t press) {
+    g_nav = {};
+    g_nav.on = true; g_nav.target = target; g_nav.press = press; g_nav.screen = s.name;
+}
+
+void nav_tick(const Screen& s) {
+    if (!g_nav.on) return;
+    if (std::strcmp(g_nav.screen, s.name) != 0) { g_nav.on = false; return; } // the screen changed
+    if (!taps_idle()) return;
+    if (g_nav.wait > 0) { g_nav.wait--; return; }
+    if (s.current == g_nav.target) {
+        if (g_nav.press != 0) tap(g_nav.press);
+        g_nav.on = false;
+        return;
+    }
+    if (g_nav.steps > 0) {
+        if (s.current == g_nav.before) { if (++g_nav.stuck >= 3) { g_nav.on = false; return; } }
+        else g_nav.stuck = 0;
+    }
+    const Target* to = target_of(s, g_nav.target);
+    const Target* from = target_of(s, s.current);
+    if (to == nullptr || from == nullptr || ++g_nav.steps > 24) { g_nav.on = false; return; }
+    const float dx = to->cx - from->cx, dy = to->cy - from->cy;
+    if (std::fabs(dx) >= std::fabs(dy)) tap(0, dx > 0 ? 80 : -80, 0);
+    else tap(0, 0, dy > 0 ? -80 : 80); // the stick's up is the screen's up
+    g_nav.before = s.current;
+    g_nav.wait = 3; // ticks after the tap for the game to move
+}
+
+// --- the name keyboard --------------------------------------------------------------------------------------------------
+uint8_t keyboard_char(const Screen& s, int key) { return rd8(s.kb + KB_KEYS + KB_KEY_SIZE * (uint32_t)key + KB_KEY_CHAR); }
+int keyboard_key_for(const Screen& s, int c) {
+    if (s.kb == 0) return -1;
+    if (c >= 'a' && c <= 'z') c -= 32;
+    for (int i = 0; i < KB_KEY_COUNT; i++) if (keyboard_char(s, i) == (uint8_t)c) return i;
+    return -1;
+}
+void keyboard_press(const Screen& s, int key) {
+    if (key < 0 || key >= KB_KEY_COUNT) return;
+    tap(BTN_A, 0, 0, s.kb + KB_CURSOR, (uint32_t)key);
+}
+
+} // namespace
+
+// From the text renderer's wrapper (jfg_locale.cpp), game thread: func_8006FD98_70998(Gfx** dl, box, text, align).
+void menu_text_drawn(uint8_t* rdram, recomp_context* ctx) {
+    if (!g_record) return;
+    const uint32_t box = (uint32_t)ctx->r5, text = (uint32_t)ctx->r6, align = (uint32_t)ctx->r7;
+    if (!valid_ptr(box) || !valid_ptr(text) || g_drawing.size() >= 256) return;
+    Item it{};
+    // the string, without its control codes (0x80 + one byte)
+    for (uint32_t p = text, n = 0; n < 120; n++) {
+        const uint8_t c = rd8(p++);
+        if (c == 0) break;
+        if (c & 0x80) { if (rd8(p++) == 0) break; continue; }
+        if (c >= 0x20 && it.text.size() < 48) it.text += (char)c;
+    }
+    if (it.text.empty()) return;
+    const uint8_t font = rd8(box + 0x1D);
+    const uint32_t fonts = rd32(ADDR_Font);
+    const int height = valid_ptr(fonts) ? std::max(1, (int)rd8(fonts + FONT_SIZE * font + 1)) : 10;
+    const int width = (int)call_game(fontStringWidth, ctx, { text, font, 1 });
+    int x = (int16_t)rd16(box + 0), y = (int16_t)rd16(box + 2);
+    if (align & 5) x = (align & 1) ? x - width + 1 : x - (width >> 1);
+    if (align & 2) y = y - height + 1;
+    if (align & 8) y -= height >> 1;
+    if (box != ADDR_Window) { x += (int16_t)rd16(box + 4); y += (int16_t)rd16(box + 6); }
+    it.x0 = (int16_t)x; it.y0 = (int16_t)y; it.x1 = (int16_t)(x + std::max(width, 1)); it.y1 = (int16_t)(y + height);
+    it.colour = rd32(box + 0x14);
+    it.opacity = rd8(box + 0x1C);
+    it.font = font;
+    it.ptr = text;
+    it.id = -1;
+    g_drawing.push_back(std::move(it));
+}
+
+// The menu layer is on: the option, a game menu up (front end, paused, a cutscene or logo screen), no port menu open.
+bool menu_layer_wanted(bool skippable) {
+    if (!g.mouse_keyboard || g_rdram == nullptr || g_fly.active) return false;
+    if (dino::input::game_input_disabled() || !dino::debug_ui::game_has_input()) return false;
+    if (jfg_mouse_keyboard_active()) return false; // gameplay: the mouse aims and fires
+    return rd32(ADDR_mainGameMode) != 0 || (int8_t)rd8(ADDR_pauseMode) != 0 || skippable;
+}
+
+// Main loop tick, right after joyRead (jfg_after_joy), game thread.
+void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
+    g_rdram = rdram;
+    g_items.swap(g_drawing);
+    g_drawing.clear();
+    {
+        const uint32_t size = ((uint32_t)ctx->r29 - 0x40u) & ~0xFu; // scratch below the stack
+        call_game(viGetCurrentSize, ctx, { size, size + 4 });
+        const uint32_t w = rd32(size), h = rd32(size + 4);
+        if (w >= 160 && w <= 1280 && h >= 120 && h <= 960) { g_fb_w = w; g_fb_h = h; }
+        // the recorded rectangles are in the framebuffer's pixels; the menu logic works in 320x240
+        if (g_fb_w != 320 || g_fb_h != 240) {
+            for (Item& it : g_items) {
+                it.x0 = (int16_t)(it.x0 * 320 / (int)g_fb_w); it.x1 = (int16_t)(it.x1 * 320 / (int)g_fb_w);
+                it.y0 = (int16_t)(it.y0 * 240 / (int)g_fb_h); it.y1 = (int16_t)(it.y1 * 240 / (int)g_fb_h);
+            }
+        }
+    }
+    // each string's number in front_text (the menu text table), so screens are told apart in every language
+    if (!g_items.empty()) {
+        const uint32_t table = rd32(ADDR_front_text);
+        if (valid_ptr(table)) {
+            for (int i = 0; i < FRONT_TEXT_COUNT; i++) {
+                const uint32_t p = rd32(table + 4u * (uint32_t)i);
+                for (Item& it : g_items) if (it.id < 0 && it.ptr == p) it.id = i;
+            }
+        }
+    }
+    debug_mouse_tick();
+    const bool debug_mouse = !g_debug_steps.empty();
+    const bool active = menu_layer_wanted(skippable) || (debug_mouse && rd32(ADDR_mainGameMode) != 0) ||
+                        (debug_mouse && ((int8_t)rd8(ADDR_pauseMode) != 0 || skippable));
+    g_record = active || g_log;
+    if (g_log) log_items("draw");
+    if (active != g_active.load(std::memory_order_relaxed)) {
+        g_active.store(active, std::memory_order_relaxed);
+        if (!active && !debug_mouse) taps_clear();
+    }
+    std::deque<Event> events;
+    {
+        std::lock_guard lock(g_events_mutex);
+        events.swap(g_events);
+    }
+    if (g_dump_request) { g_dump_request = false; dump_ram(ctx); }
+    if (!active && !debug_mouse) { g_nav.on = false; g_typing.store(false); taps_tick(); return; }
+
+    const Screen screen = read_screen(ctx, skippable);
+    g_typing.store(screen.kind == Kind::Keyboard, std::memory_order_relaxed);
+    if (g_log) {
+        static std::string last;
+        char buf[160];
+        std::snprintf(buf, sizeof buf, "[menu] screen %s: selection %d, %d targets, state %d\n", screen.name, screen.current,
+            (int)screen.targets.size(), screen.kb != 0 ? (int)rd8(screen.kb + KB_STATE) : -1);
+        if (last != buf) { last = buf; std::fputs(buf, stderr); }
+        static uint32_t logged_keys = 0;
+        if (screen.kind == Kind::Keyboard && logged_keys != screen.kb) {
+            logged_keys = screen.kb;
+            std::string keys;
+            for (int i = 0; i < KB_KEY_COUNT; i++) { char b[8]; std::snprintf(b, sizeof b, " %02X", keyboard_char(screen, i)); keys += b; }
+            std::fprintf(stderr, "[menu] keyboard keys:%s\n", keys.c_str());
+        }
+    }
+
+    // hover: a real mouse movement over a target that isn't selected moves the selection there
+    static uint32_t seen_moves = 0;
+    static int hovered = -100;
+    const uint32_t moves = g_mouse_moves.load(std::memory_order_relaxed);
+    if (moves != seen_moves) {
+        seen_moves = moves;
+        const Target* t = target_at(screen, g_mouse_x.load(), g_mouse_y.load());
+        const int index = (t != nullptr && t->direct == 0) ? t->index : -100;
+        if (index != hovered) {
+            hovered = index;
+            if (index != -100 && index != screen.current && !(g_nav.on && (g_nav.target == index || g_nav.press != 0))) {
+                if (screen.kind == Kind::Keyboard) wr32(screen.kb + KB_CURSOR, (uint32_t)index);
+                else if (screen.kind == Kind::Steps && taps_idle()) nav_start(screen, index, 0);
+            }
+        }
+    }
+
+    for (const Event& e : events) {
+        switch (e.kind) {
+        case Ev::Click: {
+            if (screen.kind == Kind::Skip) { tap(BTN_START); break; } // logo screens and cutscenes: START skips
+            if (screen.kind == Kind::None) { tap(BTN_A); break; }    // a screen without known targets: A
+            const Target* t = target_at(screen, e.x, e.y);
+            if (t == nullptr) break;
+            if (t->direct != 0) tap(t->direct);
+            else if (screen.kind == Kind::Keyboard) keyboard_press(screen, t->index);
+            else if (t->index == screen.current && !g_nav.on) tap(t->press);
+            else nav_start(screen, t->index, t->press);
+            break;
+        }
+        case Ev::Confirm:
+            g_nav.on = false;
+            tap(screen.kind == Kind::Skip ? BTN_START : BTN_A);
+            break;
+        case Ev::RightClick:
+        case Ev::Back:
+            g_nav.on = false;
+            tap(BTN_B);
+            break;
+        case Ev::Text: // the name keyboard: the key with that letter
+            if (screen.kind == Kind::Keyboard) keyboard_press(screen, keyboard_key_for(screen, e.value));
+            break;
+        case Ev::Backspace: // the name keyboard's delete key
+            if (screen.kind == Kind::Keyboard) keyboard_press(screen, keyboard_key_for(screen, KB_CHAR_DELETE));
+            else tap(BTN_B);
+            break;
+        case Ev::Enter: // the name keyboard: END
+            if (screen.kind == Kind::Keyboard) keyboard_press(screen, keyboard_key_for(screen, KB_CHAR_END));
+            else tap(screen.kind == Kind::Skip ? BTN_START : BTN_A);
+            break;
+        case Ev::Prev: tap(BTN_CL); break;
+        case Ev::Next: tap(BTN_CR); break;
+        case Ev::Wheel:
+            g_nav.on = false;
+            if (screen.wheel_sideways) tap(0, e.value > 0 ? 80 : -80, 0);
+            else tap(0, 0, e.value > 0 ? 80 : -80);
+            break;
+        case Ev::Step: g_nav.on = false; tap(0, (int)e.x * 80, (int)e.y * 80); break;
+        case Ev::Start: g_nav.on = false; tap(BTN_START); break;
+        default: break;
+        }
+    }
+    nav_tick(screen);
+    taps_tick();
+}
+
+} // namespace jfg
+
+// --- input thread entry points (src/input/input.cpp, src/input/controls.cpp) ----------------------------------------
+
+// 1 while the game's menus take mouse and keyboard (controls.cpp swaps in the menu keys).
+extern "C" int jfg_menu_input_active(void) {
+    return jfg::g_active.load(std::memory_order_relaxed) ? 1 : 0;
+}
+
+// 1 while the name keyboard is up: the letter keys type (controls.cpp leaves WASD off the stick).
+extern "C" int jfg_menu_typing(void) {
+    return jfg::g_typing.load(std::memory_order_relaxed) ? 1 : 0;
+}
+
+// The virtual controller's taps, added to the real controller's state at each poll.
+extern "C" void jfg_menu_virtual_pad(uint16_t* buttons, float* x, float* y) {
+    const uint32_t v = jfg::g_virtual.load(std::memory_order_relaxed);
+    if (v == 0) return;
+    *buttons |= (uint16_t)(v & 0xFFFF);
+    const int8_t sx = (int8_t)((v >> 16) & 0xFF), sy = (int8_t)((v >> 24) & 0xFF);
+    if (sx != 0) *x = sx / 80.0f;
+    if (sy != 0) *y = sy / 80.0f;
+}
+
+// SDL events (input thread). Returns 1 when the event was used by the game's menus.
+extern "C" int jfg_menu_sdl_event(const SDL_Event* event) {
+    using namespace jfg;
+    switch (event->type) {
+    case SDL_MOUSEMOTION:
+    case SDL_MOUSEBUTTONDOWN: {
+        int wx = 0, wy = 0;
+        if (event->type == SDL_MOUSEMOTION) { wx = event->motion.x; wy = event->motion.y; }
+        else { wx = event->button.x; wy = event->button.y; }
+        // SDL gives window points; RT64's view is in pixels
+        SDL_Window* window = SDL_GetWindowFromID(event->type == SDL_MOUSEMOTION ? event->motion.windowID : event->button.windowID);
+        float sx = 1.0f, sy = 1.0f;
+        if (window != nullptr) {
+            int pw = 0, ph = 0, ww = 0, wh = 0;
+            SDL_GetWindowSize(window, &ww, &wh);
+            recomp_get_window_size_in_pixels(window, &pw, &ph);
+            if (ww > 0 && wh > 0) { sx = (float)pw / ww; sy = (float)ph / wh; }
+        }
+        float gx = -1, gy = -1;
+        if (!window_to_game(wx * sx, wy * sy, gx, gy)) { gx = -1; gy = -1; }
+        g_mouse_x.store(gx, std::memory_order_relaxed);
+        g_mouse_y.store(gy, std::memory_order_relaxed);
+        if (event->type == SDL_MOUSEMOTION) { g_mouse_moves.fetch_add(1, std::memory_order_relaxed); return 0; }
+        if (!g_active.load(std::memory_order_relaxed)) return 0;
+        if (event->button.button == SDL_BUTTON_LEFT) push_event(Ev::Click, 0, gx, gy);
+        else if (event->button.button == SDL_BUTTON_RIGHT) push_event(Ev::RightClick, 0, gx, gy);
+        else return 0;
+        return 1;
+    }
+    case SDL_MOUSEWHEEL:
+        if (!g_active.load(std::memory_order_relaxed)) return 0;
+        if (event->wheel.y != 0) push_event(Ev::Wheel, (event->wheel.y * (event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1)) > 0 ? 1 : -1);
+        return 1;
+    case SDL_KEYDOWN: {
+        if (!g_active.load(std::memory_order_relaxed)) return 0;
+        const SDL_Scancode sc = event->key.keysym.scancode;
+        const bool repeat = event->key.repeat != 0;
+        if (g_typing.load(std::memory_order_relaxed)) {
+            // the name keyboard: letters, digits and the few signs it has; Enter ends, Backspace deletes
+            if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) { if (!repeat) push_event(Ev::Enter); return 1; }
+            if (sc == SDL_SCANCODE_BACKSPACE) { push_event(Ev::Backspace); return 1; }
+            int c = 0;
+            if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z) c = 'A' + (sc - SDL_SCANCODE_A);
+            else if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9) c = '1' + (sc - SDL_SCANCODE_1);
+            else if (sc == SDL_SCANCODE_0) c = '0';
+            else if (sc == SDL_SCANCODE_MINUS || sc == SDL_SCANCODE_KP_MINUS) c = '-';
+            else if (sc == SDL_SCANCODE_PERIOD || sc == SDL_SCANCODE_KP_PERIOD) c = '.';
+            else if (sc == SDL_SCANCODE_APOSTROPHE) c = '\'';
+            else if (sc == SDL_SCANCODE_SPACE) c = ' ';
+            else if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) c = '1' + (sc - SDL_SCANCODE_KP_1);
+            else if (sc == SDL_SCANCODE_KP_0) c = '0';
+            if (c != 0) { push_event(Ev::Text, c); return 1; }
+            return 0; // arrows move the cursor as in any menu
+        }
+        if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER || sc == SDL_SCANCODE_SPACE) { if (!repeat) push_event(Ev::Confirm); return 1; }
+        if (sc == SDL_SCANCODE_BACKSPACE) { if (!repeat) push_event(Ev::Back); return 1; }
+        if (sc == SDL_SCANCODE_P) { if (!repeat) push_event(Ev::Start); return 1; }
+        if (sc == SDL_SCANCODE_Q) { if (!repeat) push_event(Ev::Prev); return 1; }
+        if (sc == SDL_SCANCODE_E) { if (!repeat) push_event(Ev::Next); return 1; }
+        return 0;
+    }
+    default:
+        return 0;
+    }
+}

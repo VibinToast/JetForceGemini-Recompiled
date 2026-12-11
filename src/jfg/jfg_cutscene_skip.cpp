@@ -80,10 +80,13 @@ std::thread::id g_main_thread; // the game's main thread (set in jfg_after_joy)
 std::atomic<bool> jfg_skip_render{ false };
 extern "C" int jfg_skip_render_active(void) { return jfg_skip_render.load(std::memory_order_relaxed) ? 1 : 0; } // read by the render thread
 
+void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable); // jfg_menu_mouse.cpp
+
 extern "C" void jfg_after_joy(uint8_t* rdram_, recomp_context* ctx) {
     g_rdram = rdram_;
     g_main_thread = std::this_thread::get_id();
     jfg_camera_controls(ctx);
+    menu_mouse_tick(rdram_, ctx, skippable_scene()); // JFG-184: mouse and keyboard in the game's menus
     {
         // Scripted testing: JFG_DEBUG_INPUT="secs,dur,buttons,x,y;..." holds N64 buttons (hex mask) and the stick on
         // controller 1 for dur seconds from secs seconds after launch (the buttons count as pressed on the first tick).

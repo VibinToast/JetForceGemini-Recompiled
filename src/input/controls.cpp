@@ -19,6 +19,9 @@ extern "C" int jfg_sprint_enabled(void);
 extern "C" int jfg_worldmap_switching(void);
 extern "C" void jfg_sprint_input(int held);
 extern "C" void jfg_pad_state(uint32_t buttons, float left_trigger, float right_trigger);
+extern "C" int jfg_menu_input_active(void);                                   // JFG-184: src/jfg/jfg_menu_mouse.cpp
+extern "C" void jfg_menu_virtual_pad(uint16_t* buttons, float* x, float* y);
+extern "C" int jfg_menu_typing(void);
 
 namespace dino::input {
 
@@ -122,9 +125,13 @@ bool get_n64_input(int controller_num, uint16_t* buttons_out, float* x_out, floa
         // mouse steers Floyd (jfg_floyd_steer).
         const bool floyd = !dual_stick && jfg_floyd_mouse_active() != 0;
         const bool mouse_keyboard = (dual_stick || floyd) && jfg_mouse_keyboard_active() != 0;
+        // JFG-184: in the game's own menus with the Mouse and keyboard option on, the keyboard has a menu layout
+        // instead of the N64 keyboard bindings: arrows or WASD move (as the stick, so the menus' own repeat applies);
+        // Enter / Space, Backspace, P, Q / E and the mouse are taps from src/jfg/jfg_menu_mouse.cpp.
+        const bool menu_keys = !mouse_keyboard && jfg_menu_input_active() != 0;
         for (size_t i = 0; i < n64_button_values.size(); i++) {
             size_t input_index = (size_t)GameInput::N64_BUTTON_START + i;
-            if (!mouse_keyboard) {
+            if (!mouse_keyboard && !menu_keys) {
                 cur_buttons |= get_input_digital(keyboard_input_mappings[input_index]) ? n64_button_values[i] : 0;
             }
             if (!dual_stick) {
@@ -187,6 +194,18 @@ bool get_n64_input(int controller_num, uint16_t* buttons_out, float* x_out, floa
                         - get_input_analog(controller_input_mappings[(size_t)GameInput::Y_AXIS_NEG]);
 
         apply_joystick_deadzone(joystick_x, joystick_y, &joystick_x, &joystick_y);
+
+        if (menu_keys) {
+            constexpr uint32_t keyboard = 1; // InputType::Keyboard (input.cpp)
+            auto key = [](SDL_Scancode code) { return get_input_digital(InputField{ keyboard, (int32_t)code }); };
+            const bool wasd = jfg_menu_typing() == 0; // on the name keyboard the letters type
+            const float kx = ((key(SDL_SCANCODE_RIGHT) || (wasd && key(SDL_SCANCODE_D))) ? 1.0f : 0.0f) - ((key(SDL_SCANCODE_LEFT) || (wasd && key(SDL_SCANCODE_A))) ? 1.0f : 0.0f);
+            const float ky = ((key(SDL_SCANCODE_UP) || (wasd && key(SDL_SCANCODE_W))) ? 1.0f : 0.0f) - ((key(SDL_SCANCODE_DOWN) || (wasd && key(SDL_SCANCODE_S))) ? 1.0f : 0.0f);
+            joystick_x = std::clamp(joystick_x + kx, -1.0f, 1.0f);
+            joystick_y = std::clamp(joystick_y + ky, -1.0f, 1.0f);
+        }
+        // The menu layer's taps (zero unless it or a test switch is tapping).
+        jfg_menu_virtual_pad(&cur_buttons, &joystick_x, &joystick_y);
 
         if (mouse_keyboard && floyd) {
             // Floyd: W thrust (N64 A), S brake (N64 B), A / D turn (the stick), left mouse button fires (Z); the mouse
@@ -309,7 +328,7 @@ bool get_n64_input(int controller_num, uint16_t* buttons_out, float* x_out, floa
 
         cur_x = joystick_x;
         cur_y = joystick_y;
-        if (!mouse_keyboard) {
+        if (!mouse_keyboard && !menu_keys) {
             cur_x += get_input_analog(keyboard_input_mappings[(size_t)GameInput::X_AXIS_POS])
                    - get_input_analog(keyboard_input_mappings[(size_t)GameInput::X_AXIS_NEG]);
             cur_y += get_input_analog(keyboard_input_mappings[(size_t)GameInput::Y_AXIS_POS])
