@@ -49,6 +49,7 @@
 extern "C" void fontStringWidth(uint8_t* rdram, recomp_context* ctx);
 extern "C" void viGetCurrentSize(uint8_t* rdram, recomp_context* ctx);
 extern "C" void runlinkIsModuleLoaded(uint8_t* rdram, recomp_context* ctx);
+extern "C" void amSndPlay(uint8_t* rdram, recomp_context* ctx);
 extern "C" int jfg_mouse_keyboard_active(void);
 
 namespace jfg {
@@ -75,7 +76,11 @@ constexpr int KB_KEY_COUNT = 41;                       // 4 rows of 10, then END
 constexpr uint32_t KB_KEY_SIZE = 8, KB_KEY_CHAR = 2;
 constexpr uint8_t KB_CHAR_DELETE = 1, KB_CHAR_END = 2;
 constexpr uint32_t OPTIONS_SEL = 0x2030; // module 37 (the options grid): the chosen icon, s32 0-7
+constexpr uint32_t OPTIONS_PAGE_SEL = 0x2040, OPTIONS_QUIT_YES = 0x2020; // module 37: Control Mode's line (s32 0-3); Quit: 1 Yes, 0 No
+// The game's menu sounds (amSndPlay): the highlight moving on icons, keys and the planet map; on text lines
+constexpr uint32_t SND_MOVE = 0x16B, SND_MOVE_LINE = 0x16C;
 constexpr uint32_t PAUSE_SEL = 0x6D04, PAUSE_OPENING = 0x6D05; // module 18: the podium's selection, the page opening (-1)
+constexpr int TEXT_OK = 43, TEXT_CANCEL = 35;           // front_text: the A / B prompts under a game select question
 constexpr int TEXT_OPTIONS_FIRST = 308;                // front_text: the options page's eight labels (308-315)
 constexpr int TEXT_SAVE_GAME = 530, TEXT_GAME_SAVED = 531; // front_text: "Save Game" under the pause podium, then "Game Saved"
 
@@ -274,11 +279,14 @@ struct Screen {
     int current = -1;
     std::vector<Target> targets;
     uint32_t kb = 0; // module 42's address (game select and name keyboard)
-    // The game's own selection byte where setting it moves the highlight at once (main menu, play / copy / erase, pause
-    // podium, save slots); 0: the selection is moved with stick steps. sel_addr2: a second byte set with it (the save
+    // The game's own selection byte where setting it moves the highlight at once (main menu, save slots, play / copy /
+    // erase, pause podium, options grid, Control Mode, Quit); 0: the selection is moved with stick steps (the planet
+    // map: setting its planet doesn't move the map's view, which its own step does). sel_addr2: a second byte set with it (the save
     // slots keep their choice in two bytes and put one back from the other).
     uint32_t sel_addr = 0, sel_addr2 = 0;
     int sel_count = 0;
+    bool sel_reversed = false;      // the byte counts from the other end (Quit: 1 is Yes, the first answer)
+    uint32_t sel_sound = SND_MOVE;  // the sound the game plays when its highlight moves there
 };
 
 Target box(float cx, float cy, float hw, float hh, int index, uint16_t press = BTN_A, uint16_t direct = 0) {
@@ -453,6 +461,13 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
             if (state != KB_STATE_SLOTS && state != KB_STATE_KEYBOARD) {
                 s.name = "game select";
                 if (state == 3 || state == 7) { s.kind = Kind::Steps; return s; } // on the way: clicks wait
+                bool prompts = false; // a question with the OK / CANCEL prompts under it (erase, copy): they press A / B
+                for (const Item& it : g_items)
+                    if (it.id == TEXT_OK || it.id == TEXT_CANCEL) {
+                        s.targets.push_back(item_box(it, -1, 4, 0, it.id == TEXT_OK ? BTN_A : BTN_B));
+                        prompts = true;
+                    }
+                if (prompts) { s.kind = Kind::Steps; return s; }
                 generic_list(s, merged_rows(-1, -1));
                 return s;
             }
@@ -489,6 +504,17 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
                     s.name = "option page";
                     if (k == 2 || k == 4) { s.name = "volume"; s.wheel_sideways = true; return s; }
                     generic_list(s, merged_rows(TEXT_OPTIONS_FIRST, TEXT_OPTIONS_FIRST + 7));
+                    // Control Mode's four lines and Quit's Yes / No: the page's own selection, used where it agrees
+                    // with the highlighted line (so a page that isn't what it looks like keeps the steps)
+                    const uint32_t o37 = call_game(runlinkIsModuleLoaded, ctx, { 37u });
+                    if (valid_ptr(o37) && s.current >= 0) {
+                        if (k == 1 && s.targets.size() == 4 && (int)rd32(o37 + OPTIONS_PAGE_SEL) == s.current) {
+                            s.sel_addr = o37 + OPTIONS_PAGE_SEL + 3; s.sel_count = 4; s.sel_sound = SND_MOVE_LINE;
+                        }
+                        else if (k == 7 && s.targets.size() == 2 && (int)rd32(o37 + OPTIONS_QUIT_YES) == 1 - s.current) {
+                            s.sel_addr = o37 + OPTIONS_QUIT_YES + 3; s.sel_count = 2; s.sel_reversed = true; s.sel_sound = SND_MOVE_LINE;
+                        }
+                    }
                     return s;
                 }
                 s.name = "options";
@@ -554,9 +580,13 @@ Nav g_nav;
 int g_wanted = -100; // the item the mouse last moved onto, until the selection gets there (-100: none)
 const char* g_wanted_screen = "";
 
-void select_now(const Screen& s, int index) { // Screen::sel_addr
-    wr8(s.sel_addr, (uint8_t)index);
-    if (s.sel_addr2 != 0) wr8(s.sel_addr2, (uint8_t)index);
+// Screen::sel_addr: the game's selection set at once, with the sound its own steps make
+void select_now(recomp_context* ctx, const Screen& s, int index) {
+    const uint8_t value = (uint8_t)(s.sel_reversed ? s.sel_count - 1 - index : index);
+    const bool moved = rd8(s.sel_addr) != value;
+    wr8(s.sel_addr, value);
+    if (s.sel_addr2 != 0) wr8(s.sel_addr2, value);
+    if (moved) call_game(amSndPlay, ctx, { s.sel_sound, 0 });
 }
 
 void nav_start(const Screen& s, int target, uint16_t press) {
@@ -727,9 +757,12 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
             if (taps_idle()) g_wanted = -100;
         }
         else if (g_nav.on && g_nav.press != 0) {}        // a click's steps: they finish first
-        else if (screen.kind == Kind::Keyboard) { wr32(screen.kb + KB_CURSOR, (uint32_t)g_wanted); g_wanted = -100; }
+        else if (screen.kind == Kind::Keyboard) {
+            wr32(screen.kb + KB_CURSOR, (uint32_t)g_wanted); g_wanted = -100;
+            call_game(amSndPlay, ctx, { SND_MOVE, 0 });
+        }
         else if (screen.sel_addr != 0 && g_wanted >= 0 && g_wanted < screen.sel_count) {
-            g_nav.on = false; select_now(screen, g_wanted); g_wanted = -100;
+            g_nav.on = false; select_now(ctx, screen, g_wanted); g_wanted = -100;
         }
         else if (screen.kind != Kind::Steps) g_wanted = -100;
         else if (g_nav.on) { if (g_nav.target != g_wanted) { g_nav.target = g_wanted; g_nav.steps = g_nav.stuck = 0; } }
@@ -745,10 +778,13 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
             const Target* t = target_at(screen, e.x, e.y);
             if (t == nullptr) break;
             if (t->direct != 0) tap(t->direct);
-            else if (screen.kind == Kind::Keyboard) keyboard_press(screen, t->index);
+            else if (screen.kind == Kind::Keyboard) {
+                if (t->index != screen.current) call_game(amSndPlay, ctx, { SND_MOVE, 0 }); // the cursor's move
+                keyboard_press(screen, t->index);
+            }
             else if (t->index == screen.current && !g_nav.on) tap(t->press);
             else if (screen.sel_addr != 0 && t->index >= 0 && t->index < screen.sel_count) {
-                select_now(screen, t->index);
+                select_now(ctx, screen, t->index);
                 nav_start(screen, t->index, t->press); g_nav.delay = CLICK_DELAY; // the press once the menu has taken it
             }
             else nav_start(screen, t->index, t->press);
