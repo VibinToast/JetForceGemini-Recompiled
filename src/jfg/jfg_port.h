@@ -415,6 +415,7 @@ struct LightingSettings {
     std::atomic<int> hifi_auto_exposure{ 100 }; // High Fidelity: how much the view adapts to its brightness (%)
     std::atomic<int> hifi_bloom{ 30 };       // ... bloom from what is brighter than white (%)
     std::atomic<int> hifi_beams{ 35 };       // ... how opaque the game's painted light beams are (%; lighting/hifi_beams.txt lists them)
+    std::atomic<int> hifi_film{ 0 };         // ... tone curve: 0 the game's colours (highlights rolled off), 100 ACES (%)
     std::atomic<int> hifi_saturation{ 100 }; // ... colour grade: saturation (%)
     std::atomic<int> hifi_gamma{ 100 };      // ... gamma (%, 100 = none)
     std::atomic<int> hifi_lift_r{ 0 }, hifi_lift_g{ 0 }, hifi_lift_b{ 0 };       // ... shadows' tint (%)

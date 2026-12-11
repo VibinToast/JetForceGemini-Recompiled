@@ -473,6 +473,9 @@ std::vector<Setting>& settings_table() {
           "Glow from what is brighter than white." },
         { "hifi_beams", "Painted light beams (%)", &s.hifi_beams, nullptr, 0, 100, Group::HifiImage, false,
           "How opaque the game's painted light shafts and beams are drawn (the textures listed in lighting/hifi_beams.txt). 100: as the game draws them." },
+        { "hifi_film", "Film look (%)", &s.hifi_film, nullptr, 0, 100, Group::HifiImage, false,
+          "0: the game's colours as without High Fidelity, only light brighter than white rolled off (fire and the sun "
+          "go white). 100: a film's tone curve (ACES), softer, darker in the shadows and less saturated." },
         { "hifi_saturation", "Saturation (%)", &s.hifi_saturation, nullptr, 0, 200, Group::HifiImage, false, "" },
         { "hifi_gamma", "Gamma (%)", &s.hifi_gamma, nullptr, 50, 200, Group::HifiImage, false, "Over 100 brightens the middle tones." },
         { "hifi_lift_r", "Lift red (%)", &s.hifi_lift_r, nullptr, -50, 50, Group::HifiImage, false, "Tints the shadows." },
