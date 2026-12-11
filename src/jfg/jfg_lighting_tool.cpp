@@ -225,6 +225,8 @@ std::vector<Setting>& settings_table() {
         { "hifi_water_r", "Deep colour: red (%)", &s.hifi_water_r, nullptr, 0, 100, Group::HifiWater, false, "" },
         { "hifi_water_g", "Deep colour: green (%)", &s.hifi_water_g, nullptr, 0, 100, Group::HifiWater, false, "" },
         { "hifi_water_b", "Deep colour: blue (%)", &s.hifi_water_b, nullptr, 0, 100, Group::HifiWater, false, "" },
+        { "hifi_water_dark", "Seen in the dark (%)", &s.hifi_water_dark, nullptr, 0, 100, Group::HifiWater, false,
+          "The least light its deep colour gets, so water stays visible where nothing lights it (a cave lit by a few lamps)." },
         { "hifi_water_game", "The game's colour in it (%)", &s.hifi_water_game, nullptr, 0, 100, Group::HifiWater, false,
           "How much the game's own water texture shows. It swaps between pictures as it animates, so 0 leaves only the new surface." },
         { "hifi_water_refract", "Refraction (%)", &s.hifi_water_refract, nullptr, 0, 300, Group::HifiWater, false, "How much ripples bend what is under the water." },
