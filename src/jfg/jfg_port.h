@@ -260,8 +260,8 @@ struct LightingSettings {
     std::atomic<int> sky_r{ 140 }, sky_g{ 170 }, sky_b{ 220 }; // ... its colour
     std::atomic<int> ray_reflect{ 0 };       // ray-traced reflections on shiny surfaces (specular maps; %), 0 = off
     std::atomic<bool> hifi_materials{ true }; // High Fidelity: material maps and physically based shine
-    std::atomic<int> hifi_normals{ 50 };     // ... how strong the material maps' bumps are (%)
-    std::atomic<int> hifi_detail{ 25 };      // ... how much of the surface detail from a texture's brightness stays (%)
+    std::atomic<int> hifi_normals{ 100 };     // ... how strong the material maps' bumps are (%)
+    std::atomic<int> hifi_detail{ 100 };      // ... how much of the surface detail from a texture's brightness stays (%)
     std::atomic<int> hifi_parallax{ 15 };    // ... parallax depth (tenths of a world unit)
     std::atomic<int> hifi_occlusion{ 50 };   // ... the material maps' occlusion (%)
     std::atomic<int> hifi_shine{ 100 };      // ... physically based shine (%)
@@ -392,7 +392,7 @@ struct LightingSettings {
     std::atomic<bool> hifi_fire{ true };     // ... fire: glowing flames with soft edges, embers, smoke and heat haze
     std::atomic<int> hifi_fire_glow{ 100 }, hifi_fire_motion{ 100 }, hifi_fire_soft{ 100 }, hifi_fire_embers{ 100 }, hifi_fire_smoke{ 100 }, hifi_fire_haze{ 100 }, hifi_fire_flicker{ 100 }, hifi_fire_flicker_speed{ 100 };
     std::atomic<bool> hifi_air{ true };      // ... air: fog lit by the sun (shafts), thinning with height, from the level's own fog
-    std::atomic<int> hifi_air_amount{ 100 }, hifi_air_height{ 350 }, hifi_air_shafts{ 100 }, hifi_air_glow{ 25 }, hifi_air_lean{ 55 }, hifi_air_reach{ 4000 };
+    std::atomic<int> hifi_air_amount{ 100 }, hifi_air_height{ 350 }, hifi_air_shafts{ 100 }, hifi_air_glow{ 0 }, hifi_air_lean{ 55 }, hifi_air_reach{ 4000 };
     std::atomic<int> hifi_horizon_blend{ 70 }, hifi_horizon_start{ 2000 }, hifi_horizon_full{ 10000 }; // far land and sea fade into the sky over them
     std::atomic<bool> hifi_air_own_colour{ false }; // the air in its own colour instead of the level's fog's
     std::atomic<int> hifi_air_r{ 200 }, hifi_air_g{ 200 }, hifi_air_b{ 210 }, hifi_air_extra{ 0 }; // that colour; air of its own on top (%)
