@@ -466,6 +466,10 @@ void dino::input::handle_events() {
         SDL_SetRelativeMouseMode(cursor_locked ? SDL_TRUE : SDL_FALSE);
     }
 
+    // JFG-184: free the captured mouse as soon as a game menu comes up (pausing during play), not only at the next
+    // input event: a cursor moved without raw mouse input would otherwise stay captured.
+    if (jfg_menu_input_active() != 0 && SDL_GetRelativeMouseMode()) SDL_SetRelativeMouseMode(SDL_FALSE);
+
     if (!started && ultramodern::is_game_started()) {
         started = true;
         recompui::process_game_started();

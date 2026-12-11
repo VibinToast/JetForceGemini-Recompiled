@@ -74,6 +74,7 @@ constexpr int KB_STATE_SLOTS = 0, KB_STATE_KEYBOARD = 1, KB_STATE_OPTIONS = 4;
 constexpr int KB_KEY_COUNT = 41;                       // 4 rows of 10, then END (40); 8-byte records, the letter at +2
 constexpr uint32_t KB_KEY_SIZE = 8, KB_KEY_CHAR = 2;
 constexpr uint8_t KB_CHAR_DELETE = 1, KB_CHAR_END = 2;
+constexpr uint32_t OPTIONS_SEL = 0x2030; // module 37 (the options grid): the chosen icon, s32 0-7
 constexpr uint32_t PAUSE_SEL = 0x6D04, PAUSE_OPENING = 0x6D05; // module 18: the podium's selection, the page opening (-1)
 constexpr int TEXT_OPTIONS_FIRST = 308;                // front_text: the options page's eight labels (308-315)
 constexpr int TEXT_SAVE_GAME = 530, TEXT_GAME_SAVED = 531; // front_text: "Save Game" under the pause podium, then "Game Saved"
@@ -273,6 +274,11 @@ struct Screen {
     int current = -1;
     std::vector<Target> targets;
     uint32_t kb = 0; // module 42's address (game select and name keyboard)
+    // The game's own selection byte where setting it moves the highlight at once (main menu, play / copy / erase, pause
+    // podium, save slots); 0: the selection is moved with stick steps. sel_addr2: a second byte set with it (the save
+    // slots keep their choice in two bytes and put one back from the other).
+    uint32_t sel_addr = 0, sel_addr2 = 0;
+    int sel_count = 0;
 };
 
 Target box(float cx, float cy, float hw, float hh, int index, uint16_t press = BTN_A, uint16_t direct = 0) {
@@ -421,6 +427,7 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
             s.name = "main menu";
             s.kind = Kind::Steps;
             s.current = (int8_t)rd8(ADDR_mainMenuChoice);
+            s.sel_addr = ADDR_mainMenuChoice; s.sel_count = 3;
             for (int i = 0; i < 3; i++) {
                 const Item& it = *labels[i];
                 s.targets.push_back({ it.x0 - 12.0f, 165, it.x1 + 12.0f, 234, (it.x0 + it.x1) * 0.5f, 200, i, BTN_A, 0 });
@@ -437,6 +444,7 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
                 s.name = "game options";
                 s.kind = Kind::Steps;
                 s.current = rd8(kb + KB_OPTION);
+                s.sel_addr = kb + KB_OPTION; s.sel_count = 3;
                 for (int i = 0; i < 3; i++) s.targets.push_back(box(GAME_OPTION_X[i], GAME_OPTION_Y, 12, 12, i));
                 for (const Item& it : g_items) // the chosen option's name: A
                     if (it.y0 >= 95 && it.y0 < 150) s.targets.push_back(item_box(it, s.current, 3));
@@ -457,6 +465,7 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
                 s.name = "game select";
                 s.kind = Kind::Steps;
                 s.current = rd8(kb + KB_SLOT);
+                s.sel_addr = kb + KB_SLOT; s.sel_addr2 = kb + KB_OPTION; s.sel_count = 6;
                 for (int i = 0; i < 6; i++) s.targets.push_back(box(SLOT_X[i], SLOT_Y, 13, 12, i));
                 for (const Item& it : g_items) // the chosen game's name and time: A
                     if (it.y0 >= 95 && it.y0 < 150) s.targets.push_back(item_box(it, s.current, 3));
@@ -485,6 +494,12 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
                 s.name = "options";
                 s.kind = Kind::Steps;
                 s.current = k;
+                // the grid's selection (module 37, front end and pause): set at once; the label follows with a fade
+                const uint32_t o37 = call_game(runlinkIsModuleLoaded, ctx, { 37u });
+                if (valid_ptr(o37) && rd32(o37 + OPTIONS_SEL) < 8) {
+                    s.current = (int)rd32(o37 + OPTIONS_SEL);
+                    s.sel_addr = o37 + OPTIONS_SEL + 3; s.sel_count = 8; // the word's low byte
+                }
                 for (int i = 0; i < 8; i++) s.targets.push_back(box(GRID_X[i & 1], OPTIONS_Y[i >> 1], 15, 15, i));
                 s.targets.push_back(item_box(*label, k, 4));
                 return s;
@@ -501,6 +516,7 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
                 if ((int8_t)rd8(o18 + PAUSE_OPENING) != -1) { s.kind = Kind::Steps; return s; } // a page is opening: hands off
                 s.kind = Kind::Steps;
                 s.current = (int8_t)rd8(o18 + PAUSE_SEL);
+                s.sel_addr = o18 + PAUSE_SEL; s.sel_count = 7;
                 for (int i = 0; i < 7; i++) s.targets.push_back(box(GRID_X[i & 1], PAUSE_Y[i >> 1], 14, 14, i));
                 s.targets.push_back(item_box(*save, -1, 4, 0, BTN_Z));
                 for (const Item& it : g_items) // the chosen page's name above Save Game
@@ -525,16 +541,23 @@ const Target* target_of(const Screen& s, int index) {
 // --- moving the selection ---------------------------------------------------------------------------------------------
 // One stick step at a time toward the target, waiting for the game to move its selection before the next; given up
 // when the selection stops moving (an item the game skips, a locked one) or after too many steps.
+constexpr int CLICK_DELAY = 6;
 struct Nav {
     bool on = false;
     int target = -1;
     uint16_t press = 0;
     int steps = 0, stuck = 0, wait = 0, before = -1;
+    int delay = 0; // ticks before anything (a click on an item just selected directly: the menu takes a moment)
     const char* screen = "";
 };
 Nav g_nav;
 int g_wanted = -100; // the item the mouse last moved onto, until the selection gets there (-100: none)
 const char* g_wanted_screen = "";
+
+void select_now(const Screen& s, int index) { // Screen::sel_addr
+    wr8(s.sel_addr, (uint8_t)index);
+    if (s.sel_addr2 != 0) wr8(s.sel_addr2, (uint8_t)index);
+}
 
 void nav_start(const Screen& s, int target, uint16_t press) {
     g_nav = {};
@@ -545,6 +568,7 @@ void nav_tick(const Screen& s) {
     if (!g_nav.on) return;
     if (std::strcmp(g_nav.screen, s.name) != 0) { g_nav.on = false; return; } // the screen changed
     if (!taps_idle()) return;
+    if (g_nav.delay > 0) { g_nav.delay--; return; }
     if (g_nav.wait > 0 && s.current == g_nav.before) { g_nav.wait--; return; } // the game hasn't moved yet
     if (s.current == g_nav.target) {
         if (g_nav.press != 0) tap(g_nav.press);
@@ -685,7 +709,8 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
 
     // hover: a real mouse movement onto a target makes it the wanted one; the selection is moved there, tick after
     // tick, until it gets there. A quick sweep over several items ends on the last one even while the steps toward an
-    // earlier one are still going (they turn toward the new one). Keys, the wheel and clicks drop the wish.
+    // earlier one are still going (they turn toward the new one). Keys, the wheel and clicks drop the wish. Where the
+    // game's selection byte moves its highlight (Screen::sel_addr) it is set at once.
     static uint32_t seen_moves = 0;
     static int hovered = -100, tries = 0;
     const uint32_t moves = g_mouse_moves.load(std::memory_order_relaxed);
@@ -703,6 +728,9 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
         }
         else if (g_nav.on && g_nav.press != 0) {}        // a click's steps: they finish first
         else if (screen.kind == Kind::Keyboard) { wr32(screen.kb + KB_CURSOR, (uint32_t)g_wanted); g_wanted = -100; }
+        else if (screen.sel_addr != 0 && g_wanted >= 0 && g_wanted < screen.sel_count) {
+            g_nav.on = false; select_now(screen, g_wanted); g_wanted = -100;
+        }
         else if (screen.kind != Kind::Steps) g_wanted = -100;
         else if (g_nav.on) { if (g_nav.target != g_wanted) { g_nav.target = g_wanted; g_nav.steps = g_nav.stuck = 0; } }
         else if (taps_idle()) { if (tries++ < 2) nav_start(screen, g_wanted, 0); else g_wanted = -100; }
@@ -719,6 +747,10 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
             if (t->direct != 0) tap(t->direct);
             else if (screen.kind == Kind::Keyboard) keyboard_press(screen, t->index);
             else if (t->index == screen.current && !g_nav.on) tap(t->press);
+            else if (screen.sel_addr != 0 && t->index >= 0 && t->index < screen.sel_count) {
+                select_now(screen, t->index);
+                nav_start(screen, t->index, t->press); g_nav.delay = CLICK_DELAY; // the press once the menu has taken it
+            }
             else nav_start(screen, t->index, t->press);
             break;
         }
