@@ -250,6 +250,8 @@ std::vector<Setting>& settings_table() {
         { "hifi_air_height", "Thins out over (units)", &s.hifi_air_height, nullptr, 20, 3000, Group::HifiAir, false,
           "How quickly it thins with height above the lowest ground: small keeps it low, like mist." },
         { "hifi_air_shafts", "Sun shafts (%)", &s.hifi_air_shafts, nullptr, 0, 400, Group::HifiAir, false, "How bright the sunlight in the air is." },
+        { "hifi_air_glow", "Glow round lights (%)", &s.hifi_air_glow, nullptr, 0, 400, Group::HifiAir, false,
+          "How brightly the air glows round lamps, torches and fires. 100 is the old glow: low down in a lamp-lit cave it filled the view like a fog." },
         { "hifi_air_lean", "Glow towards the sun (%)", &s.hifi_air_lean, nullptr, 0, 90, Group::HifiAir, false,
           "How much more the air shines looking towards the sun than away from it." },
         { "hifi_air_reach", "Reach (units)", &s.hifi_air_reach, nullptr, 500, 15000, Group::HifiAir, false,

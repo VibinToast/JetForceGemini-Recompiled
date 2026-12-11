@@ -57,6 +57,7 @@ extern std::atomic<int> rt64_jfg_hifi;          // ...
 extern std::atomic<float> rt64_jfg_hifi_exposure, rt64_jfg_hifi_auto_exposure, rt64_jfg_hifi_sky_tint, rt64_jfg_hifi_bloom, rt64_jfg_hifi_saturation, rt64_jfg_hifi_gamma;
 extern std::atomic<float> rt64_jfg_hifi_lift[3], rt64_jfg_hifi_gain[3];
 extern std::atomic<float> rt64_jfg_hifi_film;
+extern std::atomic<float> rt64_jfg_hifi_air_glow;
 extern std::atomic<float> rt64_jfg_hifi_sun, rt64_jfg_hifi_sky, rt64_jfg_hifi_ambient;
 extern std::atomic<int> rt64_jfg_hifi_sky_on;
 extern std::atomic<int> rt64_jfg_hifi_indoor;
@@ -847,6 +848,7 @@ extern "C" void jfg_frame_lights(uint8_t* rdram_, recomp_context* ctx) {
     send_shaft_textures();
     rt64_jfg_hifi_saturation.store(s.hifi_saturation.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_film.store(std::clamp(s.hifi_film.load(), 0, 100) / 100.0f, std::memory_order_relaxed);
+    rt64_jfg_hifi_air_glow.store(std::clamp(s.hifi_air_glow.load(), 0, 400) / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_gamma.store(s.hifi_gamma.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_lift[0].store(s.hifi_lift_r.load() / 100.0f, std::memory_order_relaxed);
     rt64_jfg_hifi_lift[1].store(s.hifi_lift_g.load() / 100.0f, std::memory_order_relaxed);
