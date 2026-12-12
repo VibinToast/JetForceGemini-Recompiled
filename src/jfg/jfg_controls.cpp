@@ -1078,10 +1078,28 @@ JFG_WRAP(func_80059A98_5A698) {
     func_80059A98_5A698_orig(rdram, ctx);
 }
 
+// Where the D-pad already has a job of its own in a menu, it stays the D-pad:
+//  - the pause screen's Weapons page (overlay 19's current screen, D_overlay_19_000013F4, is 4): a D-pad press puts the
+//    shown weapon on that D-pad slot (weaponScreen, overlay 18), while left / right on the stick show the next weapon.
+//    As the stick, the press went on to the next weapon a frame later (ending the slot's flash) and kept going while held;
+//  - left / right on the planet map with more than one galaxy (mods): they change the galaxy (jfg_worldmap.cpp).
+extern "C" void runlinkIsModuleLoaded(uint8_t* rdram, recomp_context* ctx);
+extern "C" int jfg_worldmap_switching(void);
+constexpr uint32_t PAUSE_SCREEN = 0x13F4; // overlay 19: the pause screen shown (pauseGetScreen)
+constexpr int PAUSE_SCREEN_WEAPONS = 4;
+
+static bool menu_dpad_kept(recomp_context* ctx, bool x_axis) {
+    if (x_axis && jfg_worldmap_switching() != 0) return true;
+    if ((int8_t)jfg::rd8(jfg::ADDR_pauseMode) == 0) return false;
+    const uint32_t o19 = jfg::call_game(runlinkIsModuleLoaded, ctx, { 19u });
+    return jfg::valid_ptr(o19) && (int)jfg::rd32(o19 + PAUSE_SCREEN) == PAUSE_SCREEN_WEAPONS;
+}
+
 // The stick as the menus see it: the player's D-pad (N64 bits: up 0x0800, down 0x0400, left 0x0200, right 0x0100) on one
 // axis, or the stick itself when that axis' D-pad isn't held.
 static void menu_dpad_stick(uint8_t* rdram, recomp_context* ctx, gpr player, uint16_t minus, uint16_t plus) {
     const gpr stick = ctx->r2;
+    if (menu_dpad_kept(ctx, minus == 0x0200)) return;
     ctx->r4 = player;
     joyGetButtons(rdram, ctx);
     const uint16_t buttons = (uint16_t)ctx->r2;
