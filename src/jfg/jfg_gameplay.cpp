@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "jfg_fields.h"
 #include "jfg_game.h"
@@ -99,6 +100,20 @@ extern "C" int jfg_sniper_walk(int weapon) {
 // Hook at the entry of mainGetGameFlag: 1 = report the flag as set.
 extern "C" int jfg_flag_override(int flag) {
     static const bool floyd = std::getenv("JFG_DEBUG_FLOYD") != nullptr; // tests: Floyd (game flag 3) has joined
+    // tests: JFG_DEBUG_GAME_FLAGS="95,..." reports these game flags as set (95: the heroes' power suit, read when a
+    // level sets up its players)
+    static const std::vector<int> forced = [] {
+        std::vector<int> v;
+        if (const char* s = std::getenv("JFG_DEBUG_GAME_FLAGS")) {
+            for (char* e = nullptr; *s != '\0'; s = (*e == ',') ? e + 1 : e) {
+                const long n = std::strtol(s, &e, 0);
+                if (e == s) break;
+                v.push_back((int)n);
+            }
+        }
+        return v;
+    }();
+    if (std::find(forced.begin(), forced.end(), flag) != forced.end()) return 1;
     return (g.skip_tribal_check && flag == 88) || (floyd && flag == 3) ? 1 : 0;
 }
 

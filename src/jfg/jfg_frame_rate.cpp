@@ -823,6 +823,29 @@ JFG_WRAP(objDoFrees) {
     jfg::object_events_after_frees(rdram); // and mods watching them are told (next tick)
 }
 
+// 60 fps: Lupus's tracks (issue #24). In his power suit, Lupus's model draw (overlay 17, the function at +0x2564, called
+// with the frames since his last pose) moves the tracks' texture (a 4-frame loop) by his speed x 128 once per call and
+// never reads the frames, unlike every other animated texture. So at 60 fps the tracks looped twice as fast as at 30
+// (at top speed, speed 2, one frame a tick: 15 loops a second instead of 7.5), running ahead of the ground. On a tick
+// of one frame his two speeds (+0x04, +0x10; this function reads them only for the tracks) are halved around the call
+// and put back. Ticks of 2 frames or more (the original rate) are untouched. Checked with a per-tick log of the track
+// frame: 128 a tick at 60, 256 at 30 (frames are 256 apart).
+JFG_WRAP(func_overlay_17_00002564_1F2A0AC) {
+    const uint32_t dog = (uint32_t)ctx->r6;
+    if ((int32_t)ctx->r7 != 1 || !jfg::valid_ptr(dog)) {
+        func_overlay_17_00002564_1F2A0AC_orig(rdram, ctx);
+        return;
+    }
+    jfg::g_rdram = rdram;
+    const uint32_t speed = jfg::rd32(dog + 0x04), side = jfg::rd32(dog + 0x10);
+    jfg::wrf(dog + 0x04, jfg::rdf(dog + 0x04) * 0.5f);
+    jfg::wrf(dog + 0x10, jfg::rdf(dog + 0x10) * 0.5f);
+    func_overlay_17_00002564_1F2A0AC_orig(rdram, ctx);
+    jfg::g_rdram = rdram;
+    jfg::wr32(dog + 0x04, speed);
+    jfg::wr32(dog + 0x10, side);
+}
+
 JFG_WRAP(FlowerBoltControl) {
     const int r = jfg_squad_frames(rdram, (uint32_t)ctx->r4, (int32_t)ctx->r5);
     if (r == 0) return;

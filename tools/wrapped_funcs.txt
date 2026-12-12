@@ -259,3 +259,6 @@ lightObject
 lightSingleLight
 lightTwoLights
 lightMultiLight
+
+# 60 fps: Lupus's tracks animate at the 30 fps pace (jfg_frame_rate.cpp)
+func_overlay_17_00002564_1F2A0AC
