@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <stack>
 #include <stdarg.h>
+#include <filesystem>
+#include <cstring>
 
 #include "config/config.hpp"
 #include "recomp.h"
@@ -43,15 +45,32 @@ struct CrashPrintContext {
     FILE* log_file;
 };
 
+// JFG PORT: the crash before this one is kept (crash.previous.log / .dmp): a later crash, or a run that crashed again at once,
+// overwrote the only copy. (JFG-176's log was lost that way.)
+static void crash_keep_previous(const char* name, const char* previous_name) {
+    std::error_code ec;
+    const auto folder = dino::config::get_app_folder_path();
+    const auto path = folder / name;
+    if (std::filesystem::exists(path, ec) && (std::filesystem::file_size(path, ec) > 0)) {
+        std::filesystem::rename(path, folder / previous_name, ec);
+    }
+}
+
 static void crash_print_init_context(CrashPrintContext* context) {
     assert(context != nullptr);
 
+    crash_keep_previous("crash.log", "crash.previous.log");
     auto path = dino::config::get_app_folder_path() / "crash.log";
 #if defined(_WIN32)
     context->log_file = _wfopen(path.c_str(), L"w");
 #else
     context->log_file = fopen(path.c_str(), "w");
 #endif
+    // JFG PORT: every line goes to the file as it's written: the handler can be cut short (a test script closing the game, a
+    // second fault), and a buffered log was left empty then.
+    if (context->log_file != nullptr) {
+        setvbuf(context->log_file, nullptr, _IONBF, 0);
+    }
 }
 
 static void crash_print_deinit_context(CrashPrintContext* context) {
@@ -249,7 +268,9 @@ static void fatal_signal_handler(int signo, siginfo_t* info, void* extra) {
         Dl_info info = {};
         link_map* linkMap;
         if (dladdr1(trace[i], &info, (void**)&linkMap, RTLD_DL_LINKMAP) && info.dli_fname && info.dli_fname[0] != '\0') {
-            crash_printf(&log_context, "%s", info.dli_fname);
+            // JFG PORT: the file's name only (its path holds the player's home folder; crash.log gets posted publicly).
+            const char* slash = strrchr(info.dli_fname, '/');
+            crash_printf(&log_context, "%s", (slash != nullptr) ? (slash + 1) : info.dli_fname);
 
             if (info.dli_sname != NULL || linkMap->l_addr != 0) {
                 crash_printf(&log_context, "(");
@@ -307,6 +328,37 @@ void crash_setup_handler() {
 #include <dbghelp.h>
 #pragma comment(lib, "dbghelp.lib")
 
+// JFG PORT: an address as module+offset ("JetForceGeminiRecompiled.exe+0x1a2b3c"), which the build's PDB turns into a function
+// and a line on any machine (llvm-symbolizer, WinDbg: the module loads at a different place each run, so the bare address
+// alone says nothing).
+static void crash_print_module_offset(const CrashPrintContext* log_context, const void* address) {
+    HMODULE module = nullptr;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(address), &module) && (module != nullptr)) {
+        wchar_t path[MAX_PATH] = {};
+        GetModuleFileNameW(module, path, MAX_PATH);
+        const wchar_t* name = wcsrchr(path, L'\\');
+        crash_printf(log_context, "%ls+0x%llx", (name != nullptr) ? (name + 1) : path,
+                     (unsigned long long)((const uint8_t*)address - (const uint8_t*)module));
+    }
+    else {
+        crash_printf(log_context, "?+0x%llx", (unsigned long long)(uintptr_t)address);
+    }
+}
+
+// JFG PORT: which build this is, for finding its PDB: the exe's link time stamp and image size (the symbol store's key).
+static void crash_print_build(const CrashPrintContext* log_context) {
+    const uint8_t* base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+    if (base == nullptr) {
+        return;
+    }
+
+    const IMAGE_DOS_HEADER* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const IMAGE_NT_HEADERS* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    crash_printf(log_context, "Build: exe time stamp %08lX, image size %lX\n", (unsigned long)nt->FileHeader.TimeDateStamp,
+                 (unsigned long)nt->OptionalHeader.SizeOfImage);
+}
+
 static LONG WINAPI unhandled_exception_handler(EXCEPTION_POINTERS *ep) {
     EXCEPTION_RECORD *ex = ep->ExceptionRecord;
 
@@ -362,12 +414,47 @@ static LONG WINAPI unhandled_exception_handler(EXCEPTION_POINTERS *ep) {
         crash_printf(&log_context, "Thread: %ls\n", thread);
     }
 
+    // JFG PORT: first what needs nothing loaded and can't take long: the build, where it faulted and the stack as
+    // module+offset; then the dump; then the game's own state (it reads the game's memory and could fault itself, which would
+    // lose a dump made after it); the slow symbol lookup last (it loads every module's symbols, seconds, and a crash cut short
+    // there still left everything above).
+    crash_print_build(&log_context);
+    crash_printf(&log_context, "Faulted at: ");
+    crash_print_module_offset(&log_context, ex->ExceptionAddress);
+    crash_printf(&log_context, "\n**** STACK (module+offset) START ****\n");
+    {
+        void* frames[62] = {};
+        const USHORT count = RtlCaptureStackBackTrace(0, 62, frames, nullptr);
+        for (USHORT i = 0; i < count; i++) {
+            crash_print_module_offset(&log_context, frames[i]);
+            crash_printf(&log_context, "\n");
+        }
+    }
+    crash_printf(&log_context, "**** STACK (module+offset) END ****\n");
+
+    {
+        crash_keep_previous("crash.dmp", "crash.previous.dmp");
+        auto dumpPath = dino::config::get_app_folder_path() / "crash.dmp";
+        HANDLE dumpFile = CreateFileW(dumpPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (dumpFile != INVALID_HANDLE_VALUE) {
+            MINIDUMP_EXCEPTION_INFORMATION dump {};
+            dump.ThreadId = GetCurrentThreadId();
+            dump.ExceptionPointers = ep;
+            dump.ClientPointers = FALSE;
+            MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), dumpFile, MiniDumpNormal, &dump, nullptr, nullptr);
+            CloseHandle(dumpFile);
+            // The file's name only: the full path holds the player's Windows user name, and crash.log gets posted publicly.
+            crash_printf(&log_context, "Crash dump written to crash.dmp (next to this crash.log)\n");
+        }
+    }
+
+    common_crash_handler(&log_context);
+
     if (SymInitialize(GetCurrentProcess(), nullptr, TRUE)) {
         SymSetOptions(SYMOPT_LOAD_LINES);
 
-        CONTEXT context {};
-        context.ContextFlags = CONTEXT_FULL;
-        RtlCaptureContext(&context);
+        // From the faulting instruction itself (its own context), not from inside this handler.
+        CONTEXT context = *ep->ContextRecord;
 
         STACKFRAME frame {};
         frame.AddrPC.Offset = context.Rip;
@@ -396,7 +483,9 @@ static LONG WINAPI unhandled_exception_handler(EXCEPTION_POINTERS *ep) {
             IMAGEHLP_MODULE module {};
             module.SizeOfStruct = sizeof(IMAGEHLP_MODULE);
             if (SymGetModuleInfo(GetCurrentProcess(), frame.AddrPC.Offset, &module)) {
-                crash_printf(&log_context, "%s", module.ImageName);
+                // JFG PORT: the file's name only (its path holds the player's user name; crash.log gets posted publicly).
+                const char* slash = strrchr(module.ImageName, '\\');
+                crash_printf(&log_context, "%s", (slash != nullptr) ? (slash + 1) : module.ImageName);
             }
 
             symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
@@ -404,10 +493,11 @@ static LONG WINAPI unhandled_exception_handler(EXCEPTION_POINTERS *ep) {
 
             DWORD64 diff = 0;
             if (SymFromAddr(GetCurrentProcess(), frame.AddrPC.Offset, &diff, symbol)) {
-                crash_printf(&log_context, "(%s+0x%llx) [0x%llx]", symbol->Name, diff, frame.AddrPC.Offset);
+                crash_printf(&log_context, "(%s+0x%llx) [0x%llx] ", symbol->Name, diff, frame.AddrPC.Offset);
             } else {
-                crash_printf(&log_context, "(unknown) [0x%llx]", frame.AddrPC.Offset);
+                crash_printf(&log_context, "(unknown) [0x%llx] ", frame.AddrPC.Offset);
             }
+            crash_print_module_offset(&log_context, reinterpret_cast<const void*>(frame.AddrPC.Offset));
 
             crash_printf(&log_context, "\n");
         }
@@ -415,41 +505,7 @@ static LONG WINAPI unhandled_exception_handler(EXCEPTION_POINTERS *ep) {
         crash_printf(&log_context, "**** BACKTRACE END ****\n");
     }
 
-    common_crash_handler(&log_context);
-
     crash_print_deinit_context(&log_context);
-
-    auto path = dino::config::get_app_folder_path() / "crash.dmp";
-    HANDLE file = CreateFileW(
-        path.c_str(),
-        GENERIC_WRITE,
-        0,
-        nullptr,
-        CREATE_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr
-    );
-
-    if (file != INVALID_HANDLE_VALUE) {
-        MINIDUMP_EXCEPTION_INFORMATION dump {};
-        dump.ThreadId = GetCurrentThreadId();
-        dump.ExceptionPointers = ep;
-        dump.ClientPointers = FALSE;
-
-        MiniDumpWriteDump(
-            GetCurrentProcess(),
-            GetCurrentProcessId(),
-            file,
-            MiniDumpNormal,
-            &dump,
-            nullptr,
-            nullptr
-        );
-
-        CloseHandle(file);
-    }
-
-    fprintf(stderr, "Crash dump written to: %ls\n", path.c_str());
 
     return EXCEPTION_EXECUTE_HANDLER;
 }
