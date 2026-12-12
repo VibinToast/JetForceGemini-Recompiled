@@ -179,6 +179,14 @@ void taps_tick() {
 
 bool taps_idle() { return g_tap_ticks == 0 && g_taps.empty(); }
 
+// The name keyboard's key presses (a tap that sets the cursor first) are dropped once the keyboard has gone: typed
+// ahead, they would write the cursor into whatever module 42's memory holds next.
+void taps_drop_writes() {
+    const size_t before = g_taps.size();
+    g_taps.erase(std::remove_if(g_taps.begin(), g_taps.end(), [](const Tap& t) { return t.write_addr != 0; }), g_taps.end());
+    if (g_log && g_taps.size() != before) std::fprintf(stderr, "[menu] %zu key presses dropped: the name keyboard has gone\n", before - g_taps.size());
+}
+
 void taps_clear() { g_taps.clear(); g_tap_ticks = 0; g_tap_now = {}; g_virtual.store(0, std::memory_order_relaxed); }
 
 // --- debug mouse (JFG_DEBUG_MOUSE_INPUT) ---------------------------------------------------------------------------------
@@ -626,6 +634,7 @@ const Target* target_of(const Screen& s, int index) {
 // One stick step at a time toward the target, waiting for the game to move its selection before the next; given up
 // when the selection stops moving (an item the game skips, a locked one) or after too many steps.
 constexpr int CLICK_DELAY = 6;
+constexpr size_t REPEAT_QUEUE = 1; // a held key's repeats wait while this many presses are still queued
 constexpr float CAROUSEL_LEFT = 115, CAROUSEL_RIGHT = 205; // character select: the side heroes stand beyond these
 struct Nav {
     bool on = false;
@@ -787,6 +796,7 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
 
     const Screen screen = read_screen(ctx, skippable);
     g_typing.store(screen.kind == Kind::Keyboard, std::memory_order_relaxed);
+    if (screen.kind != Kind::Keyboard) taps_drop_writes();
     if (g_log) {
         static std::string last;
         char buf[160];
@@ -876,12 +886,14 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
             g_nav.on = false; g_wanted = -100;
             tap(BTN_B);
             break;
-        case Ev::Text: // the name keyboard: the key with that letter
-            if (screen.kind == Kind::Keyboard) keyboard_press(screen, keyboard_key_for(screen, e.value));
+        case Ev::Text: // the name keyboard: the key with that letter (value: the character; x 1: a key repeat)
+            if (screen.kind == Kind::Keyboard && !(e.x > 0 && g_taps.size() >= REPEAT_QUEUE))
+                keyboard_press(screen, keyboard_key_for(screen, e.value));
             break;
-        case Ev::Backspace: // the name keyboard's delete key
+        case Ev::Backspace: // the name keyboard's delete key (x 1: a key repeat, dropped while presses are queued)
+            if (e.x > 0 && g_taps.size() >= REPEAT_QUEUE) break;
             if (screen.kind == Kind::Keyboard) keyboard_press(screen, keyboard_key_for(screen, KB_CHAR_DELETE));
-            else tap(BTN_B);
+            else if (e.x <= 0) tap(BTN_B);
             break;
         case Ev::Enter: // the name keyboard: END; START where play's START is wanted; A elsewhere
             g_nav.on = false; g_wanted = -100;
@@ -968,7 +980,7 @@ extern "C" int jfg_menu_sdl_event(const SDL_Event* event) {
         if (g_typing.load(std::memory_order_relaxed)) {
             // the name keyboard: letters, digits and the few signs it has; Enter ends, Backspace deletes
             if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) { if (!repeat) push_event(Ev::Enter); return 1; }
-            if (sc == SDL_SCANCODE_BACKSPACE) { push_event(Ev::Backspace); return 1; }
+            if (sc == SDL_SCANCODE_BACKSPACE) { push_event(Ev::Backspace, 0, repeat ? 1.0f : -1.0f); return 1; }
             int c = 0;
             if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z) c = 'A' + (sc - SDL_SCANCODE_A);
             else if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9) c = '1' + (sc - SDL_SCANCODE_1);
@@ -979,7 +991,7 @@ extern "C" int jfg_menu_sdl_event(const SDL_Event* event) {
             else if (sc == SDL_SCANCODE_SPACE) c = ' ';
             else if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) c = '1' + (sc - SDL_SCANCODE_KP_1);
             else if (sc == SDL_SCANCODE_KP_0) c = '0';
-            if (c != 0) { push_event(Ev::Text, c); return 1; }
+            if (c != 0) { push_event(Ev::Text, c, repeat ? 1.0f : -1.0f); return 1; }
             return 0; // arrows move the cursor as in any menu
         }
         if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) { if (!repeat) push_event(Ev::Enter); return 1; }
