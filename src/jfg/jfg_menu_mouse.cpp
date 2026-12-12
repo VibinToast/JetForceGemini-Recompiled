@@ -15,15 +15,17 @@
 // step at a time (Nav); a click on it also presses A. The name keyboard is the exception: its cursor is set directly,
 // so typed letters land at once.
 //
-// Keys in the menus: arrows or WASD move, Enter or Space is A, Backspace is B, P is START, Q / E are C-left / C-right;
-// Esc stays the port's own menu. On the name keyboard the letter and digit keys type, Backspace deletes, Enter ends.
+// Keys in the menus: arrows or WASD move, Space is A, Enter is A too except where play's START is wanted (it is START in
+// play): on the pause screen's podium (so Enter closes the pause screen it opened), on other pause screens without
+// known targets, and in scenes. Backspace is B, P is START, Q / E are C-left / C-right; Esc stays the port's own menu.
+// On the name keyboard the letter and digit keys type, Backspace deletes, Enter ends.
 //
 // Test switches: JFG_DEBUG_MENU=1 logs every change of the drawn menu (strings, rectangles, colours, the screen read);
 // JFG_DEBUG_MOUSE_INPUT="secs,x,y,buttons[:text];..." moves a virtual mouse to the game's 2D point x,y (320x240 space)
 // at secs seconds after launch (0,0: no move) and acts. Buttons: 1 left click, 2 right click, 4 / 8 wheel up / down,
-// 16 types the text after the colon, 32 Enter (A), 64 Backspace (B), 128 Backspace on the name keyboard, 256 / 512 /
-// 1024 / 2048 a stick step right / left / up / down, 4096 a RAM dump (JFG_DEBUG_MENU_DUMP_DIR), 8192 START, 16384 /
-// 32768 C-left / C-right, 65536 Enter on the name keyboard. They go through the same path as the real mouse and keys.
+// 16 types the text after the colon, 32 Space (A), 64 Backspace (B), 128 Backspace on the name keyboard, 256 / 512 /
+// 1024 / 2048 a stick step right / left / up / down, 4096 a RAM dump (JFG_DEBUG_MENU_DUMP_DIR), 8192 START (P), 16384 /
+// 32768 C-left / C-right, 65536 Enter. They go through the same path as the real mouse and keys.
 
 #include <algorithm>
 #include <atomic>
@@ -285,6 +287,7 @@ struct Screen {
     bool wheel_sideways = false; // the wheel steps left / right (a volume bar)
     bool carousel = false;       // character select: a click on a hero at the side turns the carousel to them
     bool map_direct = false;     // the planet map: a planet is selected directly (jfg_worldmap.cpp), not by stick steps
+    bool enter_is_start = false; // Enter is START here, as in play (scenes, the pause podium), not A
     int current = -1;
     std::vector<Target> targets;
     uint32_t kb = 0; // module 42's address (game select and name keyboard)
@@ -452,7 +455,10 @@ void planet_map(Screen& s) {
 
 Screen read_screen(recomp_context* ctx, bool skippable) {
     Screen s;
-    if (skippable) { s.name = "skip"; s.kind = Kind::Skip; return s; }
+    if (skippable) {
+        s.name = "skip"; s.kind = Kind::Skip; s.enter_is_start = true;
+        return s;
+    }
     const int front = rd8(ADDR_frontEndMode);
     const int pause = (int8_t)rd8(ADDR_pauseMode);
     const bool in_front = rd32(ADDR_mainGameMode) != 0;
@@ -574,6 +580,7 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
             const uint32_t o18 = call_game(runlinkIsModuleLoaded, ctx, { 18u });
             if (valid_ptr(o18)) {
                 s.name = "pause";
+                s.enter_is_start = true; // START (B too) closes the pause screen here
                 if ((int8_t)rd8(o18 + PAUSE_OPENING) != -1) { s.kind = Kind::Steps; return s; } // a page is opening: hands off
                 s.kind = Kind::Steps;
                 s.current = (int8_t)rd8(o18 + PAUSE_SEL);
@@ -587,6 +594,7 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
         }
     }
     generic_list(s, merged_rows(-1, -1));
+    if (pause != 0 && s.kind == Kind::None) s.enter_is_start = true; // other pause screens (robot mission, multiplayer)
     return s;
 }
 
@@ -845,7 +853,7 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
             else nav_start(screen, t->index, t->press);
             break;
         }
-        case Ev::Confirm:
+        case Ev::Confirm: // Space
             g_nav.on = false; g_wanted = -100;
             tap(screen.kind == Kind::Skip ? BTN_START : BTN_A);
             break;
@@ -861,9 +869,10 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
             if (screen.kind == Kind::Keyboard) keyboard_press(screen, keyboard_key_for(screen, KB_CHAR_DELETE));
             else tap(BTN_B);
             break;
-        case Ev::Enter: // the name keyboard: END
+        case Ev::Enter: // the name keyboard: END; START where play's START is wanted; A elsewhere
+            g_nav.on = false; g_wanted = -100;
             if (screen.kind == Kind::Keyboard) keyboard_press(screen, keyboard_key_for(screen, KB_CHAR_END));
-            else tap(screen.kind == Kind::Skip ? BTN_START : BTN_A);
+            else tap(screen.enter_is_start ? BTN_START : BTN_A);
             break;
         case Ev::Prev: tap(BTN_CL); break;
         case Ev::Next: tap(BTN_CR); break;
@@ -959,7 +968,8 @@ extern "C" int jfg_menu_sdl_event(const SDL_Event* event) {
             if (c != 0) { push_event(Ev::Text, c); return 1; }
             return 0; // arrows move the cursor as in any menu
         }
-        if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER || sc == SDL_SCANCODE_SPACE) { if (!repeat) push_event(Ev::Confirm); return 1; }
+        if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) { if (!repeat) push_event(Ev::Enter); return 1; }
+        if (sc == SDL_SCANCODE_SPACE) { if (!repeat) push_event(Ev::Confirm); return 1; }
         if (sc == SDL_SCANCODE_BACKSPACE) { if (!repeat) push_event(Ev::Back); return 1; }
         if (sc == SDL_SCANCODE_P) { if (!repeat) push_event(Ev::Start); return 1; }
         if (sc == SDL_SCANCODE_Q) { if (!repeat) push_event(Ev::Prev); return 1; }

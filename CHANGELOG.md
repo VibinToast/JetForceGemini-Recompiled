@@ -15,7 +15,7 @@ are written here by hand and become that version's notes when it is released.
 ### Controls
 
 - The D-pad moves through the game's own menus (front end, pause screen, planet map) as the stick does. On the pause screen's Weapons page it still puts the shown weapon on that D-pad direction, and on a planet map with more than one galaxy left and right still change the galaxy.
-- With Mouse and keyboard on, the game's own menus take the mouse and the keys too. A click skips the logo screens (as START does). Pointing at an item on the main menu, the game select, the name keyboard, the options, the pause screen, the planet map (L and R change the galaxy) and Yes / No questions selects it, and a click opens it. Game names are typed on the keyboard (Backspace deletes, Enter ends). The wheel and the arrow keys or WASD move through any menu, Enter or Space is A, Backspace or a right-click is B and P is START. Esc still opens the port's own menu.
+- With Mouse and keyboard on, the game's own menus take the mouse and the keys too. A click skips the logo screens (as START does). Pointing at an item on the main menu, the game select, the name keyboard, the options, the pause screen, the planet map (L and R change the galaxy) and Yes / No questions selects it, and a click opens it. Game names are typed on the keyboard (Backspace deletes, Enter ends). The wheel and the arrow keys or WASD move through any menu, Space or Enter is A, Backspace or a right-click is B and P is START. On the pause screen Enter is START, as in play, so it closes the pause screen it opened. Esc still opens the port's own menu.
 
 ### Fixes
 
