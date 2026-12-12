@@ -723,7 +723,7 @@ void menu_text_drawn(uint8_t* rdram, recomp_context* ctx) {
     const uint8_t font = rd8(box + 0x1D);
     const uint32_t fonts = rd32(ADDR_Font);
     const int height = valid_ptr(fonts) ? std::max(1, (int)rd8(fonts + FONT_SIZE * font + 1)) : 10;
-    const int width = (int)call_game(fontStringWidth, ctx, { text, font, 1 });
+    const int width = (int)call_game(fontStringWidth, ctx, { text, font, 0 }); // as the renderer measures it (no conversion: it is converted)
     int x = (int16_t)rd16(box + 0), y = (int16_t)rd16(box + 2);
     if (align & 5) x = (align & 1) ? x - width + 1 : x - (width >> 1);
     if (align & 2) y = y - height + 1;
