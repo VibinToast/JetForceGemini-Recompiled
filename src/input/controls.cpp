@@ -107,6 +107,45 @@ static uint32_t game_mouse_buttons() {
     return buttons & ~mouse_wait_for_release;
 }
 
+// The play layouts' keys (gameplay with Mouse and keyboard, and the Floyd missions)
+struct PlayKey { SDL_Scancode key; uint16_t n64; };
+static const PlayKey play_keys[] = {
+    { SDL_SCANCODE_SPACE,  0x0008 }, // jump (C-up)
+    { SDL_SCANCODE_LCTRL,  0x0004 }, // crouch (C-down)
+    { SDL_SCANCODE_C,      0x0004 },
+    { SDL_SCANCODE_E,      0x8000 }, // next weapon (N64 A)
+    { SDL_SCANCODE_Q,      0x4000 }, // previous weapon (N64 B)
+    { SDL_SCANCODE_RETURN, 0x1000 }, // START
+    { SDL_SCANCODE_TAB,    0x0020 }, // N64 L
+    { SDL_SCANCODE_1,      0x0800 }, // D-pad up (zoom in while aiming)
+    { SDL_SCANCODE_2,      0x0100 }, // D-pad right
+    { SDL_SCANCODE_3,      0x0400 }, // D-pad down (zoom out while aiming)
+    { SDL_SCANCODE_4,      0x0200 }, // D-pad left
+};
+static const PlayKey floyd_keys[] = {
+    { SDL_SCANCODE_W,      0x8000 }, // thrust (N64 A)
+    { SDL_SCANCODE_SPACE,  0x8000 },
+    { SDL_SCANCODE_S,      0x4000 }, // brake (N64 B)
+    { SDL_SCANCODE_LSHIFT, 0x4000 },
+    { SDL_SCANCODE_RETURN, 0x1000 }, // START
+    { SDL_SCANCODE_TAB,    0x0020 }, // N64 L
+};
+
+// The keys the menu layer reads itself (src/jfg/jfg_menu_mouse.cpp: Enter, Space, Backspace, P, Q / E; the stick:
+// arrows and WASD). Keyboard bindings on them are left out in the menus.
+static bool menu_layer_key(const InputField& field) {
+    if (field.input_type != 1) return false; // InputType::Keyboard (input.cpp)
+    switch (field.input_id) {
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: case SDL_SCANCODE_BACKSPACE:
+    case SDL_SCANCODE_P: case SDL_SCANCODE_Q: case SDL_SCANCODE_E:
+    case SDL_SCANCODE_UP: case SDL_SCANCODE_DOWN: case SDL_SCANCODE_LEFT: case SDL_SCANCODE_RIGHT:
+    case SDL_SCANCODE_W: case SDL_SCANCODE_A: case SDL_SCANCODE_S: case SDL_SCANCODE_D:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool get_n64_input(int controller_num, uint16_t* buttons_out, float* x_out, float* y_out) {
     uint16_t cur_buttons = 0;
     float cur_x = 0.0f;
@@ -125,14 +164,22 @@ bool get_n64_input(int controller_num, uint16_t* buttons_out, float* x_out, floa
         // mouse steers Floyd (jfg_floyd_steer).
         const bool floyd = !dual_stick && jfg_floyd_mouse_active() != 0;
         const bool mouse_keyboard = (dual_stick || floyd) && jfg_mouse_keyboard_active() != 0;
-        // JFG-184: in the game's own menus with the Mouse and keyboard option on, the keyboard has a menu layout
-        // instead of the N64 keyboard bindings: arrows or WASD move (as the stick, so the menus' own repeat applies);
-        // Enter / Space, Backspace, P, Q / E and the mouse are taps from src/jfg/jfg_menu_mouse.cpp.
+        // JFG-184: in the game's own menus with the Mouse and keyboard option on, the keyboard has a menu layout:
+        // arrows or WASD move (as the stick, so the menus' own repeat applies); Enter / Space, Backspace, P, Q / E and
+        // the mouse are taps from src/jfg/jfg_menu_mouse.cpp. The keyboard bindings on other keys still count (D-pad,
+        // Z, L, R, C buttons: the pause screen's weapon slots, the galaxy switch), and so do the play layout's Tab (L),
+        // 1-4 (D-pad) and Left Ctrl / C (C-down). On the name keyboard every key types instead.
         const bool menu_keys = !mouse_keyboard && jfg_menu_input_active() != 0;
+        const bool menu_typing = menu_keys && jfg_menu_typing() != 0;
         for (size_t i = 0; i < n64_button_values.size(); i++) {
             size_t input_index = (size_t)GameInput::N64_BUTTON_START + i;
             if (!mouse_keyboard && !menu_keys) {
                 cur_buttons |= get_input_digital(keyboard_input_mappings[input_index]) ? n64_button_values[i] : 0;
+            }
+            else if (menu_keys && !menu_typing) {
+                for (const InputField& field : keyboard_input_mappings[input_index]) {
+                    if (!menu_layer_key(field) && get_input_digital(field)) cur_buttons |= n64_button_values[i];
+                }
             }
             if (!dual_stick) {
                 cur_buttons |= get_input_digital(controller_input_mappings[input_index]) ? n64_button_values[i] : 0;
@@ -198,7 +245,12 @@ bool get_n64_input(int controller_num, uint16_t* buttons_out, float* x_out, floa
         if (menu_keys) {
             constexpr uint32_t keyboard = 1; // InputType::Keyboard (input.cpp)
             auto key = [](SDL_Scancode code) { return get_input_digital(InputField{ keyboard, (int32_t)code }); };
-            const bool wasd = jfg_menu_typing() == 0; // on the name keyboard the letters type
+            if (!menu_typing) {
+                for (const PlayKey& entry : play_keys) {
+                    if ((entry.n64 & 0x0F24) != 0 && key(entry.key)) cur_buttons |= entry.n64; // L, D-pad, C-down
+                }
+            }
+            const bool wasd = !menu_typing; // on the name keyboard the letters type
             const float kx = ((key(SDL_SCANCODE_RIGHT) || (wasd && key(SDL_SCANCODE_D))) ? 1.0f : 0.0f) - ((key(SDL_SCANCODE_LEFT) || (wasd && key(SDL_SCANCODE_A))) ? 1.0f : 0.0f);
             const float ky = ((key(SDL_SCANCODE_UP) || (wasd && key(SDL_SCANCODE_W))) ? 1.0f : 0.0f) - ((key(SDL_SCANCODE_DOWN) || (wasd && key(SDL_SCANCODE_S))) ? 1.0f : 0.0f);
             joystick_x = std::clamp(joystick_x + kx, -1.0f, 1.0f);
@@ -212,16 +264,7 @@ bool get_n64_input(int controller_num, uint16_t* buttons_out, float* x_out, floa
             // turns and pitches Floyd itself (src/jfg).
             constexpr uint32_t keyboard = 1; // InputType::Keyboard (input.cpp)
             auto key = [](SDL_Scancode code) { return get_input_digital(InputField{ keyboard, (int32_t)code }); };
-            struct KeyEntry { SDL_Scancode key; uint16_t n64; };
-            static const KeyEntry keys[] = {
-                { SDL_SCANCODE_W,      0x8000 }, // thrust (N64 A)
-                { SDL_SCANCODE_SPACE,  0x8000 },
-                { SDL_SCANCODE_S,      0x4000 }, // brake (N64 B)
-                { SDL_SCANCODE_LSHIFT, 0x4000 },
-                { SDL_SCANCODE_RETURN, 0x1000 }, // START
-                { SDL_SCANCODE_TAB,    0x0020 }, // N64 L
-            };
-            for (const KeyEntry& entry : keys) {
+            for (const PlayKey& entry : floyd_keys) {
                 if (key(entry.key)) cur_buttons |= entry.n64;
             }
             const uint32_t mouse_buttons = game_mouse_buttons();
@@ -233,21 +276,7 @@ bool get_n64_input(int controller_num, uint16_t* buttons_out, float* x_out, floa
         else if (mouse_keyboard) {
             constexpr uint32_t keyboard = 1; // InputType::Keyboard (input.cpp)
             auto key = [](SDL_Scancode code) { return get_input_digital(InputField{ keyboard, (int32_t)code }); };
-            struct KeyEntry { SDL_Scancode key; uint16_t n64; };
-            static const KeyEntry keys[] = {
-                { SDL_SCANCODE_SPACE,  0x0008 }, // jump (C-up)
-                { SDL_SCANCODE_LCTRL,  0x0004 }, // crouch (C-down)
-                { SDL_SCANCODE_C,      0x0004 },
-                { SDL_SCANCODE_E,      0x8000 }, // next weapon (N64 A)
-                { SDL_SCANCODE_Q,      0x4000 }, // previous weapon (N64 B)
-                { SDL_SCANCODE_RETURN, 0x1000 }, // START
-                { SDL_SCANCODE_TAB,    0x0020 }, // N64 L
-                { SDL_SCANCODE_1,      0x0800 }, // D-pad up (zoom in while aiming)
-                { SDL_SCANCODE_2,      0x0100 }, // D-pad right
-                { SDL_SCANCODE_3,      0x0400 }, // D-pad down (zoom out while aiming)
-                { SDL_SCANCODE_4,      0x0200 }, // D-pad left
-            };
-            for (const KeyEntry& entry : keys) {
+            for (const PlayKey& entry : play_keys) {
                 if (key(entry.key)) cur_buttons |= entry.n64;
             }
             const uint32_t mouse_buttons = game_mouse_buttons();

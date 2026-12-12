@@ -18,7 +18,8 @@
 // Keys in the menus: arrows or WASD move, Space is A, Enter is A too except where play's START is wanted (it is START in
 // play): on the pause screen's podium (so Enter closes the pause screen it opened), on other pause screens without
 // known targets, and in scenes. Backspace is B, P is START, Q / E are C-left / C-right; Esc stays the port's own menu.
-// On the name keyboard the letter and digit keys type, Backspace deletes, Enter ends.
+// On the name keyboard the letter and digit keys type, Backspace deletes, Enter ends. The other N64 buttons (D-pad, Z,
+// L, R, C-up / C-down) come from the keyboard bindings and the play layout's keys (src/input/controls.cpp).
 //
 // Test switches: JFG_DEBUG_MENU=1 logs every change of the drawn menu (strings, rectangles, colours, the screen read);
 // JFG_DEBUG_MOUSE_INPUT="secs,x,y,buttons[:text];..." moves a virtual mouse to the game's 2D point x,y (320x240 space)
