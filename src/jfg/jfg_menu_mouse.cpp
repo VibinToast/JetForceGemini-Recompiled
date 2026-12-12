@@ -632,6 +632,8 @@ struct Nav {
 Nav g_nav;
 int g_wanted = -100; // the item the mouse last moved onto, until the selection gets there (-100: none)
 const char* g_wanted_screen = "";
+uint32_t g_seen_moves = 0;              // g_mouse_moves as last looked at
+int g_hovered = -100, g_hover_tries = 0; // the target under the mouse at its last move; tries to reach it
 
 // Screen::sel_addr: the game's selection set at once, with the sound its own steps make
 void select_now(recomp_context* ctx, const Screen& s, int index) {
@@ -764,6 +766,10 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
     if (active != g_active.load(std::memory_order_relaxed)) {
         g_active.store(active, std::memory_order_relaxed);
         if (!active && !debug_mouse) taps_clear();
+        if (active) { // mouse movement made before (aiming in play) is not a hover in the menu that opens
+            g_seen_moves = g_mouse_moves.load(std::memory_order_relaxed);
+            g_wanted = -100; g_hovered = -100; g_wanted_screen = "";
+        }
     }
     std::deque<Event> events;
     {
@@ -794,15 +800,13 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
     // tick, until it gets there. A quick sweep over several items ends on the last one even while the steps toward an
     // earlier one are still going (they turn toward the new one). Keys, the wheel and clicks drop the wish. Where the
     // game's selection byte moves its highlight (Screen::sel_addr) it is set at once.
-    static uint32_t seen_moves = 0;
-    static int hovered = -100, tries = 0;
     const uint32_t moves = g_mouse_moves.load(std::memory_order_relaxed);
-    if (std::strcmp(g_wanted_screen, screen.name) != 0) { g_wanted = -100; hovered = -100; g_wanted_screen = screen.name; }
-    if (moves != seen_moves) {
-        seen_moves = moves;
+    if (std::strcmp(g_wanted_screen, screen.name) != 0) { g_wanted = -100; g_hovered = -100; g_wanted_screen = screen.name; }
+    if (moves != g_seen_moves) {
+        g_seen_moves = moves;
         const Target* t = target_at(screen, g_mouse_x.load(), g_mouse_y.load());
         const int index = (t != nullptr && t->direct == 0) ? t->index : -100;
-        if (index != hovered) { hovered = index; g_wanted = index; tries = 0; }
+        if (index != g_hovered) { g_hovered = index; g_wanted = index; g_hover_tries = 0; }
     }
     if (g_wanted != -100) {
         if (g_wanted == screen.current) { // there: steps still heading elsewhere stop; the wish ends once no tap is left
@@ -823,7 +827,7 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
         }
         else if (screen.kind != Kind::Steps) g_wanted = -100;
         else if (g_nav.on) { if (g_nav.target != g_wanted) { g_nav.target = g_wanted; g_nav.steps = g_nav.stuck = 0; } }
-        else if (taps_idle()) { if (tries++ < 2) nav_start(screen, g_wanted, 0); else g_wanted = -100; }
+        else if (taps_idle()) { if (g_hover_tries++ < 2) nav_start(screen, g_wanted, 0); else g_wanted = -100; }
     }
 
     for (const Event& e : events) {
