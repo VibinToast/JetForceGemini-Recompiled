@@ -21,6 +21,10 @@
 // On the name keyboard the letter and digit keys type, Backspace deletes, Enter ends. The other N64 buttons (D-pad, Z,
 // L, R, C-up / C-down) come from the keyboard bindings and the play layout's keys (src/input/controls.cpp).
 //
+// Scenes: on the logo screens after power-on a click, Space or Enter is START (it skips them, as START does). In a
+// cutscene during play a click does nothing and Space is A; Enter and P are START (which skips the cutscene when "START
+// skips cutscenes" is on), as in play.
+//
 // Test switches: JFG_DEBUG_MENU=1 logs every change of the drawn menu (strings, rectangles, colours, the screen read);
 // JFG_DEBUG_MOUSE_INPUT="secs,x,y,buttons[:text];..." moves a virtual mouse to the game's 2D point x,y (320x240 space)
 // at secs seconds after launch (0,0: no move) and acts. Buttons: 1 left click, 2 right click, 4 / 8 wheel up / down,
@@ -288,6 +292,7 @@ struct Screen {
     bool wheel_sideways = false; // the wheel steps left / right (a volume bar)
     bool carousel = false;       // character select: a click on a hero at the side turns the carousel to them
     bool map_direct = false;     // the planet map: a planet is selected directly (jfg_worldmap.cpp), not by stick steps
+    bool play_scene = false;     // Kind::Skip: a cutscene during play (a click does nothing, Space is A), not a logo screen
     bool enter_is_start = false; // Enter is START here, as in play (scenes, the pause podium), not A
     int current = -1;
     std::vector<Target> targets;
@@ -458,6 +463,7 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
     Screen s;
     if (skippable) {
         s.name = "skip"; s.kind = Kind::Skip; s.enter_is_start = true;
+        s.play_scene = rd32(ADDR_mainGameMode) == 0; // a cutscene in a level, not the logo screens before the title
         return s;
     }
     const int front = rd8(ADDR_frontEndMode);
@@ -834,7 +840,10 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
         switch (e.kind) {
         case Ev::Click: {
             g_wanted = -100;
-            if (screen.kind == Kind::Skip) { tap(BTN_START); break; } // logo screens and cutscenes: START skips
+            if (screen.kind == Kind::Skip) { // the logo screens: START skips them; a cutscene in play: nothing
+                if (!screen.play_scene) tap(BTN_START);
+                break;
+            }
             if (screen.carousel && (e.x < CAROUSEL_LEFT || e.x > CAROUSEL_RIGHT)) { // a hero at the side: turn to them
                 tap(0, e.x < CAROUSEL_LEFT ? -80 : 80, 0);
                 break;
@@ -860,7 +869,7 @@ void menu_mouse_tick(uint8_t* rdram, recomp_context* ctx, bool skippable) {
         }
         case Ev::Confirm: // Space
             g_nav.on = false; g_wanted = -100;
-            tap(screen.kind == Kind::Skip ? BTN_START : BTN_A);
+            tap(screen.kind == Kind::Skip && !screen.play_scene ? BTN_START : BTN_A);
             break;
         case Ev::RightClick:
         case Ev::Back:
