@@ -19,6 +19,7 @@ are written here by hand and become that version's notes when it is released.
 - Boss fights with dual-stick or mouse controls: after pausing while aiming far to one side, stepping left and right no longer goes off at an angle to the boss, and the reticle stays in the middle of the screen.
 - Anti-aliasing (MSAA) stays as you set it. It was turned off at every start and saved that way, so if you had it on, set it once more.
 - Crash reports: crash.log now says exactly where a crash happened, the previous crash.log and crash.dmp are kept, and the report no longer shows your folder names.
+- Lupus's tracks in his power suit no longer race at twice their speed at 60 fps, which looked erratic at full speed: they now move at the same pace as in the original game.
 
 ## v1.3.2 (2026-10-30)
 
