@@ -107,6 +107,17 @@ static uint32_t game_mouse_buttons() {
     return buttons & ~mouse_wait_for_release;
 }
 
+// JFG-184: the same for the keys of the play layouts (Mouse and keyboard) held when a game menu hands back to play: the
+// Enter that closed the pause screen doesn't open it again, the Space that confirmed doesn't jump.
+static std::array<bool, SDL_NUM_SCANCODES> key_wait_for_release{};
+
+static bool play_key(SDL_Scancode code) {
+    constexpr uint32_t keyboard = 1; // InputType::Keyboard (input.cpp)
+    const bool down = get_input_digital(InputField{ keyboard, (int32_t)code });
+    if (!down) key_wait_for_release[code] = false;
+    return down && !key_wait_for_release[code];
+}
+
 // The play layouts' keys (gameplay with Mouse and keyboard, and the Floyd missions)
 struct PlayKey { SDL_Scancode key; uint16_t n64; };
 static const PlayKey play_keys[] = {
@@ -250,6 +261,10 @@ bool get_n64_input(int controller_num, uint16_t* buttons_out, float* x_out, floa
                     if ((entry.n64 & 0x0F24) != 0 && key(entry.key)) cur_buttons |= entry.n64; // L, D-pad, C-down
                 }
             }
+            // Keys and mouse buttons held now count in play only once let go (the menu layer hands back to play).
+            for (const PlayKey& entry : play_keys) if (key(entry.key)) key_wait_for_release[entry.key] = true;
+            for (const PlayKey& entry : floyd_keys) if (key(entry.key)) key_wait_for_release[entry.key] = true;
+            mouse_wait_for_release = SDL_BUTTON(SDL_BUTTON_LEFT) | SDL_BUTTON(SDL_BUTTON_RIGHT);
             const bool wasd = !menu_typing; // on the name keyboard the letters type
             const float kx = ((key(SDL_SCANCODE_RIGHT) || (wasd && key(SDL_SCANCODE_D))) ? 1.0f : 0.0f) - ((key(SDL_SCANCODE_LEFT) || (wasd && key(SDL_SCANCODE_A))) ? 1.0f : 0.0f);
             const float ky = ((key(SDL_SCANCODE_UP) || (wasd && key(SDL_SCANCODE_W))) ? 1.0f : 0.0f) - ((key(SDL_SCANCODE_DOWN) || (wasd && key(SDL_SCANCODE_S))) ? 1.0f : 0.0f);
@@ -265,7 +280,7 @@ bool get_n64_input(int controller_num, uint16_t* buttons_out, float* x_out, floa
             constexpr uint32_t keyboard = 1; // InputType::Keyboard (input.cpp)
             auto key = [](SDL_Scancode code) { return get_input_digital(InputField{ keyboard, (int32_t)code }); };
             for (const PlayKey& entry : floyd_keys) {
-                if (key(entry.key)) cur_buttons |= entry.n64;
+                if (play_key(entry.key)) cur_buttons |= entry.n64;
             }
             const uint32_t mouse_buttons = game_mouse_buttons();
             if (mouse_buttons & SDL_BUTTON(SDL_BUTTON_LEFT)) cur_buttons |= 0x2000;  // fire (Z)
@@ -277,7 +292,7 @@ bool get_n64_input(int controller_num, uint16_t* buttons_out, float* x_out, floa
             constexpr uint32_t keyboard = 1; // InputType::Keyboard (input.cpp)
             auto key = [](SDL_Scancode code) { return get_input_digital(InputField{ keyboard, (int32_t)code }); };
             for (const PlayKey& entry : play_keys) {
-                if (key(entry.key)) cur_buttons |= entry.n64;
+                if (play_key(entry.key)) cur_buttons |= entry.n64;
             }
             const uint32_t mouse_buttons = game_mouse_buttons();
             if (mouse_buttons & SDL_BUTTON(SDL_BUTTON_RIGHT)) cur_buttons |= 0x0010; // aim (R)
