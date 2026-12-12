@@ -141,9 +141,10 @@ std::vector<Setting>& settings_table() {
         { "ray_light_size", "Light size (units)", &s.ray_light_size, nullptr, 0, 100, Group::Shadows, false,
           "How big the lights are for ray-traced shadows: the bigger, the softer a shadow's edge, more so the further "
           "it falls from what casts it. 0: hard edges." },
-        { "hifi_light_size", "Light size, High Fidelity (units)", &s.hifi_light_size, nullptr, 0, 100, Group::Shadows, false,
-          "The same under High Fidelity, which always ray traces the lights' shadows: big enough for the soft edges the "
-          "shadow maps give with it off (at 4 their edges were razor sharp; owner, 2026-12-11). 0: hard edges." },
+        { "hifi_light_size", "Edge softness, High Fidelity (units)", &s.hifi_light_size, nullptr, 0, 100, Group::Shadows, false,
+          "How wide the lights' shadow edges fade under High Fidelity, which always ray traces them: blurred over the surface "
+          "as the shadow maps blur them with it off, the shadow's middle as dark (owner, 2026-12-11: the edges were too sharp; a "
+          "bigger light alone washed the shadows out). 0: hard edges." },
         { "ray_sun_softness", "Directional light softness (0.1 degrees)", &s.ray_sun_softness, nullptr, 0, 100, Group::Shadows, false,
           "How wide the directional light is in the sky, for its ray-traced shadows: the sun is about 3 (0.3 degrees). "
           "0: hard edges." },
