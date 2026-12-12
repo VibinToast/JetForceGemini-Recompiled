@@ -919,6 +919,45 @@ void api_galaxy_show(uint8_t* rdram, recomp_context* ctx) {
 
 namespace jfg {
 
+// JFG-184 (jfg_menu_mouse.cpp: the mouse on the map). The point selected on the game's galaxy, -2 on a mod's planet,
+// -1 when the map isn't open.
+int worldmap_current_point() {
+    if (rd32(o9(O9_OPEN)) == 0) return -1;
+    if (g_built && g_current >= 0) return -2;
+    return g_galaxy == MAIN ? (int)rd32(o9(O9_CURRENT)) : -1;
+}
+// The n-th point the game's galaxy shows (its unlocked points, in their order, as the map draws their names), -1 none.
+int worldmap_shown_point(int n) {
+    for (int i = 0; rd8(o9(O9_POINTS) + POINT_SIZE * i) != 0xFF && i < 64; i++)
+        if (rd8(o9(O9_POINTS) + POINT_SIZE * i + 3) != 0 && n-- == 0) return i;
+    return -1;
+}
+// Selects a point of the game's galaxy (stock_point >= 0) or the mod planet whose name the map draws from text, as
+// the stick's move there would (its sound, the view gliding over), whatever routes lead there. False: not on the map.
+bool worldmap_point_at(recomp_context* ctx, int stock_point, uint32_t text) {
+    if (rd32(o9(O9_OPEN)) == 0 || rd32(o9(O9_CLOSING)) != 0) return false;
+    if (stock_point >= 0) {
+        if (g_galaxy != MAIN || !point_unlocked(stock_point)) return false;
+        if (!(g_built && g_current >= 0) && (int)rd32(o9(O9_CURRENT)) == stock_point) return true;
+        g_current = -1;
+        g_stock_point = stock_point;
+        sound(ctx, SND_MOVE);
+        call_game(func_overlay_9_00002880_1F03658, ctx, { (uint32_t)stock_point });
+        return true;
+    }
+    if (!g_built) return false;
+    for (int k = 0; k < (int)g_planets.size(); k++) {
+        if (g_planets[k].text != text || g_planets[k].galaxy != g_galaxy || !open_planet(k)) continue;
+        if (g_current != k) {
+            if (g_current < 0) g_stock_point = (int)rd32(o9(O9_CURRENT));
+            sound(ctx, SND_MOVE);
+            select_planet(k, false);
+        }
+        return true;
+    }
+    return false;
+}
+
 int world_find(const std::string& key) { resolve(); return planet_index(key); }
 int galaxy_find(const std::string& key) { resolve(); return galaxy_index(key); }
 std::string galaxy_key(int g) { return g >= 0 && g < (int)g_galaxies.size() ? g_galaxies[g].key : ""; }

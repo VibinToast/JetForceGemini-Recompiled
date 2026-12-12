@@ -117,6 +117,8 @@ extern "C" int jfg_floyd_mouse_active(void) {
 // Alt / a click outside it). The cursor is captured (relative mouse mode) exactly then.
 extern "C" int jfg_mouse_keyboard_active(void) {
     if (jfg_floyd_mouse_active()) return 1;
+    // JFG-184: the planet map (front-end mode 17, in game mode 0) is a menu: the mouse points there (jfg_menu_mouse.cpp)
+    if (g_rdram != nullptr && !g_fly.active && rd8(ADDR_frontEndMode) == 17) return 0;
     return (g.mouse_keyboard || g_fly.active) && jfg_dual_stick_active() && dino::debug_ui::game_has_input() ? 1 : 0;
 }
 
@@ -1061,4 +1063,60 @@ JFG_WRAP(objMoveXYZ) {
     jfg_move_scale(rdram, ctx);
     objMoveXYZ_orig(rdram, ctx);
     if (platform) jfg_platform_move(0);
+}
+
+// JFG-181: the D-pad moves through the game's own menus as the stick does. Every one of them (the pause screens, the front
+// end, the planet map) takes its steps from func_80059A98_5A698, which reads each player's stick with joyGetStickX / Y and
+// turns a push past 35 into a step with key repeat (frontJoyDx / frontJoyDy); none reads the D-pad. Inside that function
+// only, a held D-pad direction reads as the stick pushed fully that way. Gameplay reads the stick elsewhere, so the D-pad
+// stays the N64 D-pad (weapon select) in play.
+extern "C" void joyGetButtons(uint8_t* rdram, recomp_context* ctx);
+static JfgCaller g_menu_input;
+
+JFG_WRAP(func_80059A98_5A698) {
+    JfgCaller::Scope scope(g_menu_input, ctx, 0x40);
+    func_80059A98_5A698_orig(rdram, ctx);
+}
+
+// Where the D-pad already has a job of its own in a menu, it stays the D-pad:
+//  - the pause screen's Weapons page (overlay 19's current screen, D_overlay_19_000013F4, is 4): a D-pad press puts the
+//    shown weapon on that D-pad slot (weaponScreen, overlay 18), while left / right on the stick show the next weapon.
+//    As the stick, the press went on to the next weapon a frame later (ending the slot's flash) and kept going while held;
+//  - left / right on the planet map with more than one galaxy (mods): they change the galaxy (jfg_worldmap.cpp).
+extern "C" void runlinkIsModuleLoaded(uint8_t* rdram, recomp_context* ctx);
+extern "C" int jfg_worldmap_switching(void);
+constexpr uint32_t PAUSE_SCREEN = 0x13F4; // overlay 19: the pause screen shown (pauseGetScreen)
+constexpr int PAUSE_SCREEN_WEAPONS = 4;
+
+static bool menu_dpad_kept(recomp_context* ctx, bool x_axis) {
+    if (x_axis && jfg_worldmap_switching() != 0) return true;
+    if ((int8_t)jfg::rd8(jfg::ADDR_pauseMode) == 0) return false;
+    const uint32_t o19 = jfg::call_game(runlinkIsModuleLoaded, ctx, { 19u });
+    return jfg::valid_ptr(o19) && (int)jfg::rd32(o19 + PAUSE_SCREEN) == PAUSE_SCREEN_WEAPONS;
+}
+
+// The stick as the menus see it: the player's D-pad (N64 bits: up 0x0800, down 0x0400, left 0x0200, right 0x0100) on one
+// axis, or the stick itself when that axis' D-pad isn't held.
+static void menu_dpad_stick(uint8_t* rdram, recomp_context* ctx, gpr player, uint16_t minus, uint16_t plus) {
+    const gpr stick = ctx->r2;
+    if (menu_dpad_kept(ctx, minus == 0x0200)) return;
+    ctx->r4 = player;
+    joyGetButtons(rdram, ctx);
+    const uint16_t buttons = (uint16_t)ctx->r2;
+    const int dpad = ((buttons & plus) ? 1 : 0) - ((buttons & minus) ? 1 : 0);
+    ctx->r2 = (dpad != 0) ? (gpr)(int32_t)(dpad * 80) : stick;
+}
+
+JFG_WRAP(joyGetStickX) {
+    const bool menu = g_menu_input.direct(ctx);
+    const gpr player = ctx->r4;
+    joyGetStickX_orig(rdram, ctx);
+    if (menu) menu_dpad_stick(rdram, ctx, player, 0x0200, 0x0100);
+}
+
+JFG_WRAP(joyGetStickY) {
+    const bool menu = g_menu_input.direct(ctx);
+    const gpr player = ctx->r4;
+    joyGetStickY_orig(rdram, ctx);
+    if (menu) menu_dpad_stick(rdram, ctx, player, 0x0400, 0x0800);
 }
