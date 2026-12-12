@@ -267,6 +267,9 @@ std::vector<Setting>& settings_table() {
           "How much more the air shines looking towards the sun than away from it." },
         { "hifi_air_reach", "Reach (units)", &s.hifi_air_reach, nullptr, 500, 15000, Group::HifiAir, false,
           "How far the air is worked out from the camera. Further covers more, with coarser shafts." },
+        { "hifi_glow_fog", "Game's fog on see-through parts (%)", &s.hifi_glow_fog, nullptr, 0, 100, Group::HifiAir, false,
+          "The level's see-through parts (light shafts, mist, far foliage cards) are drawn in the game's own colours and keep its "
+          "fog; everything else takes the air instead. Lower it where far foliage looks flat with fog beside clear walls." },
         { "hifi_air_extra", "Extra air (%)", &s.hifi_air_extra, nullptr, 0, 400, Group::HifiAir, false,
           "Air of its own on top of what the level's fog gives, for a level with little or none. 100: half the view gone at "
           "1500 units." },

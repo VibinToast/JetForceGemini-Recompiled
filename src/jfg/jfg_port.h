@@ -399,6 +399,7 @@ struct LightingSettings {
     std::atomic<int> hifi_horizon_blend{ 70 }, hifi_horizon_start{ 2000 }, hifi_horizon_full{ 10000 }; // far land and sea fade into the sky over them
     std::atomic<bool> hifi_air_own_colour{ false }; // the air in its own colour instead of the level's fog's
     std::atomic<int> hifi_air_r{ 200 }, hifi_air_g{ 200 }, hifi_air_b{ 210 }, hifi_air_extra{ 0 }; // that colour; air of its own on top (%)
+    std::atomic<int> hifi_glow_fog{ 100 }; // how much of the game's fog the level's see-through parts keep (%)
     std::atomic<bool> hifi_rain{ true };     // ... weather: the game's rain drawn anew, everything getting wet, lightning
     std::atomic<int> hifi_weather{ 0 };      // this level's own weather on top of the game's: 0 the game's, 1 light rain, 2 heavy rain, 3 storm
     std::atomic<int> hifi_rain_amount{ 100 }, hifi_wetness{ 100 }, hifi_puddles{ 100 }, hifi_wet_speed{ 100 };
