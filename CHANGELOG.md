@@ -16,6 +16,14 @@ are written here by hand and become that version's notes when it is released.
 
 - With Mouse and keyboard on, the game's own menus take the mouse and the keys too. A click skips the logo screens (as START does). Pointing at an item on the main menu, the game select, the name keyboard, the options, the pause screen, the planet map (L and R change the galaxy) and Yes / No questions selects it, and a click opens it. Game names are typed on the keyboard (Backspace deletes, Enter ends). The wheel and the arrow keys or WASD move through any menu, Enter or Space is A, Backspace or a right-click is B and P is START. Esc still opens the port's own menu.
 
+### Fixes
+
+- Mods' on-screen text and pictures (kill feed, ammo ring, minimap, Floyd's lines and others) no longer turn into white or coloured boxes after a while with Vulkan, the graphics API Linux uses. Text a mod stopped showing was never freed; it is now, on DirectX 12 too.
+- Catching and grabbing ledges no longer fails with Movement Speed above 100% or while sprinting (the Modern profiles use 110%).
+- Boss fights with dual-stick or mouse controls: after pausing while aiming far to one side, stepping left and right no longer goes off at an angle to the boss, and the reticle stays in the middle of the screen.
+- Anti-aliasing (MSAA) stays as you set it. It was turned off at every start and saved that way, so if you had it on, set it once more.
+- Crash reports: crash.log now says exactly where a crash happened, the previous crash.log and crash.dmp are kept, and the report no longer shows your folder names.
+
 ## v1.3.2 (2026-10-30)
 
 - Linux: fixed a crash when choosing a save file after restarting the game. Nothing needs deleting.

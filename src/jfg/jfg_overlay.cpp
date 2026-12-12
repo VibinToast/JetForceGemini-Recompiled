@@ -89,6 +89,20 @@ std::chrono::steady_clock::time_point g_shown_at;
 std::map<int64_t, Image> g_images;  // under g_mutex
 int64_t image_key(size_t mod_index, int id) { return ((int64_t)(mod_index + 1) << 32) | (uint32_t)id; }
 std::vector<ImTextureData*> g_retired; // textures replaced by a new size, destroyed by the backend first
+// Builds a retired texture waits before the backend is asked to destroy it, so no frame still in flight uses it (the
+// backends also wait for UnusedFrames to reach their own frames in flight, 2).
+constexpr int RETIRE_FRAMES = 4;
+
+// A texture to go (under g_mutex). WantDestroyNextFrame keeps it destroyed once the backend has: without it
+// ImTextureData::SetStatus turns a destroyed texture that still holds its pixels back into WantCreate, so every
+// string that went was uploaded again and kept for good, until ImGui's Vulkan pool ran out and every new string or
+// picture was drawn as a box of its colour (JFG-186, issue #39).
+void retire(ImTextureData* t) {
+    t->WantDestroyNextFrame = true;
+    t->SetStatus(ImTextureStatus_WantDestroy);
+    t->UnusedFrames = 0;
+    g_retired.push_back(t);
+}
 
 ImU32 to_im(uint32_t rgba) {
     return IM_COL32(rgba >> 24, (rgba >> 16) & 0xFF, (rgba >> 8) & 0xFF, rgba & 0xFF);
@@ -142,9 +156,7 @@ void set_image(int64_t key, int w, int h, std::vector<uint32_t> pixels) {
     std::lock_guard<std::mutex> lock(g_mutex);
     Image& img = g_images[key];
     if (img.tex != nullptr && (img.w != w || img.h != h)) {
-        img.tex->SetStatus(ImTextureStatus_WantDestroy);
-        img.tex->UnusedFrames = 8; // the backends destroy a texture once no frame in flight uses it
-        g_retired.push_back(img.tex);
+        retire(img.tex);
         img.tex = nullptr;
     }
     img.w = w;
@@ -294,17 +306,21 @@ bool build(ImDrawList* list, ImVector<ImTextureData*>& textures) {
     // Strings not drawn for a while: their pictures go.
     for (auto it = g_text_pictures.begin(); it != g_text_pictures.end();) {
         if (g_builds - it->second.used <= TEXT_KEEP) { ++it; continue; }
-        it->second.tex->SetStatus(ImTextureStatus_WantDestroy);
-        it->second.tex->UnusedFrames = 8;
-        g_retired.push_back(it->second.tex);
+        retire(it->second.tex);
         it = g_text_pictures.erase(it);
     }
-    for (ImTextureData* t : g_retired) textures.push_back(t);
+    // Retired textures: the ones the backend destroyed last frame are deleted before anything goes to it (deleting
+    // them after handing over the list left it pointers to freed memory); the rest count a frame, and those that have
+    // waited long enough go to the backend to be destroyed.
     g_retired.erase(std::remove_if(g_retired.begin(), g_retired.end(), [](ImTextureData* t) {
         if (t->Status != ImTextureStatus_Destroyed) return false;
         IM_DELETE(t);
         return true;
     }), g_retired.end());
+    for (ImTextureData* t : g_retired) {
+        t->UnusedFrames++;
+        if (t->UnusedFrames >= RETIRE_FRAMES) textures.push_back(t);
+    }
     if (g_shown.empty() || g_menu_shown.load(std::memory_order_relaxed) ||
         std::chrono::steady_clock::now() - g_shown_at > STALE) return !textures.empty();
     if (g_white == nullptr) {
