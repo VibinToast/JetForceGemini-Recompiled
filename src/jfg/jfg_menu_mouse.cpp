@@ -420,7 +420,7 @@ constexpr float MAP_X0 = 40, MAP_Y0 = 32, MAP_X1 = 282, MAP_Y1 = 212; // the map
 // The map's stick moves follow its routes (each with its own direction, e.g. the way back from a station is down),
 // not the screen: a planet the mouse points at is selected directly. The game's points are drawn first, in their order;
 // a mod's planets have no front_text id.
-void planet_map(Screen& s) {
+void planet_map(Screen& s, bool map_loaded) {
     s.name = "planet map";
     s.kind = Kind::Steps;
     // A planet's name: the big font, with its coordinates in a smaller one under it; or (a planet a mod adds, without
@@ -447,10 +447,12 @@ void planet_map(Screen& s) {
         s.current = (int)(chosen->ptr & 0x7FFFFFFF);
         std::vector<int> points(names.size(), -1);
         int shown = 0;
-        for (size_t k = 0; k < names.size(); k++) if (names[k]->id >= 0) points[k] = jfg::worldmap_shown_point(shown++);
-        const int current = jfg::worldmap_current_point();
+        // the map's own points only while its overlay (9) is loaded: jfg_worldmap.cpp reads them at its load address
+        if (map_loaded)
+            for (size_t k = 0; k < names.size(); k++) if (names[k]->id >= 0) points[k] = jfg::worldmap_shown_point(shown++);
+        const int current = map_loaded ? jfg::worldmap_current_point() : -1;
         for (size_t k = 0; k < names.size(); k++) // used where the chosen name agrees with the map's own point
-            if (names[k] == chosen) s.map_direct = chosen->id >= 0 ? (current >= 0 && points[k] == current) : current == -2;
+            if (names[k] == chosen && map_loaded) s.map_direct = chosen->id >= 0 ? (current >= 0 && points[k] == current) : current == -2;
         for (size_t k = 0; k < names.size(); k++) {
             const Item* n = names[k];
             // the planet (or station) is left of and below its name; it counts while it shows in the map's window, even
@@ -483,7 +485,7 @@ Screen read_screen(recomp_context* ctx, bool skippable) {
     for (const Item& it : g_items)
         if (it.font == 2 && it.y0 < 48 && it.text.size() == 1 && it.text[0] == 'R') galaxy_arrows = true;
     if (front == 17 || galaxy_arrows) {
-        planet_map(s);
+        planet_map(s, valid_ptr(call_game(runlinkIsModuleLoaded, ctx, { 9u })));
         return s;
     }
     if (in_front && front == 3) { // the main menu: three labels, each under its icon
