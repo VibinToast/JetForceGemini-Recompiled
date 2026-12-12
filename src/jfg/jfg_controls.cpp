@@ -928,6 +928,11 @@ void jfg_camera_controls(recomp_context* ctx) {
     Pad::StickY::set(pad, (int8_t)stick_y);
 }
 
+// How far jfg_move_scale moved the player's saved position this tick (its extra step), so controlHangOK can see the
+// whole step (JFG-187, see its wrapper).
+struct HangShift { uint32_t obj = 0, tick = 0; float dx = 0.0f, dz = 0.0f; };
+static HangShift g_hang_shift;
+
 // Entry of objMoveXYZ(object, dx, dy, dz), the game's "move this object by this much, with collision". The character
 // control code calls it once a tick for the player with velocity * frames, and afterwards works out the velocity again
 // from how far the character actually got, measured from the position it saved in its data (object + 0x68: x at +0x3C,
@@ -941,9 +946,22 @@ extern "C" void jfg_move_scale(uint8_t* rdram_, recomp_context* ctx) {
     if (busy || g_platform_move || g_cam.player == 0 || (uint32_t)ctx->r4 != g_cam.player) return;
     const uint32_t obj = g_cam.player, data = Obj::Data::get(obj);
     if (!valid_ptr(data)) return;
+    // Ledge moves are worked out by the game to end exactly at the ledge: catching it (6: the turn and slide into the
+    // hang), hanging (8), climbing up (7) and the jump to a ledge above (12: a set step a tick for a set number of
+    // ticks to the grab point). Scaled, the hero went past that point (10 % with Movement speed 110, more sprinting)
+    // and the hang or the grab failed (JFG-187). They keep the game's own steps.
+    const uint8_t state = PlayerData::State::get(data);
+    static const bool log_states = std::getenv("JFG_DEBUG_HANG") != nullptr;
+    static int last_state = -1;
+    if (log_states && state != last_state) {
+        std::fprintf(stderr, "[hang] tick %u move in state %d (was %d) at %.1f %.1f %.1f\n", g_tick_count, (int)state, last_state, Obj::PosX::get(obj), Obj::PosY::get(obj), Obj::PosZ::get(obj));
+        last_state = state;
+    }
+    static const bool scale_ledges = std::getenv("JFG_DEBUG_HANG") != nullptr && std::atoi(std::getenv("JFG_DEBUG_HANG")) == 2; // old behaviour
+    if (!scale_ledges && (state == 6 || state == 7 || state == 8 || state == 12)) return;
     // Underwater (character state 4, Vela's swimming) the "Dive speed" option, and swim sprinting, scale the whole 3D
     // step, up and down too. (On foot sprint_factor is already part of move_factor.)
-    const bool swim = PlayerData::State::get(data) == PlayerData::StateSwimming;
+    const bool swim = state == PlayerData::StateSwimming;
     const float dive = swim ? (float)g.dive_speed / 100.0f * g_cam.sprint_factor : 1.0f;
     auto as_float = [](gpr reg) { const uint32_t bits = (uint32_t)reg; float f; std::memcpy(&f, &bits, 4); return f; };
     // "Normalize diagonal speed": running while sidestepping (C-left / C-right, also what the left stick gives while
@@ -986,9 +1004,48 @@ extern "C" void jfg_move_scale(uint8_t* rdram_, recomp_context* ctx) {
     PlayerData::SavedX::set(data, PlayerData::SavedX::get(data) + (Obj::PosX::get(obj) - x0));
     if (swim) PlayerData::SavedY::set(data, PlayerData::SavedY::get(data) + (Obj::PosY::get(obj) - y0));
     PlayerData::SavedZ::set(data, PlayerData::SavedZ::get(data) + (Obj::PosZ::get(obj) - z0));
+    if (g_hang_shift.obj != obj || g_hang_shift.tick != g_tick_count) g_hang_shift = { obj, g_tick_count, 0.0f, 0.0f };
+    g_hang_shift.dx += Obj::PosX::get(obj) - x0;
+    g_hang_shift.dz += Obj::PosZ::get(obj) - z0;
+}
+
+// controlHangOK(obj, player, ...) catches a ledge when the line from the saved position (player + 0x3C, where the hero
+// was before this tick's step) to where it is now crosses one. jfg_move_scale moves that saved position along by its
+// extra step (Movement speed, Sprint), so the line was short by that much: a ledge crossed in the extra part was never
+// seen (Movement speed 110 %: about one walk off a ledge in eleven; sprinting, one in two). For this call the saved
+// position is put back where the tick started. JFG_DEBUG_HANG=1 logs each ledge the check sees and each change of
+// state; =2 also brings back the old behaviour, for comparing (this shift and the scaled ledge moves, jfg_move_scale).
+static void hang_check(uint8_t* rdram, recomp_context* ctx, void (*orig)(uint8_t*, recomp_context*)) {
+    g_rdram = rdram;
+    static const int debug = std::getenv("JFG_DEBUG_HANG") ? std::atoi(std::getenv("JFG_DEBUG_HANG")) : 0;
+    const uint32_t obj = (uint32_t)ctx->r4, data = (uint32_t)ctx->r5;
+    const bool shift = debug != 2 && valid_ptr(data) && g_hang_shift.obj == obj && g_hang_shift.tick == g_tick_count &&
+                       (g_hang_shift.dx != 0.0f || g_hang_shift.dz != 0.0f);
+    const float dx = shift ? g_hang_shift.dx : 0.0f, dz = shift ? g_hang_shift.dz : 0.0f;
+    constexpr uint32_t LEDGE = 0x14C; // ControlLedge: start, end (f32 x3 each), t
+    float before[7] = {};
+    if (debug && valid_ptr(data)) for (int i = 0; i < 7; i++) { const uint32_t b = rd32(data + LEDGE + 4u * i); std::memcpy(&before[i], &b, 4); }
+    const int state0 = valid_ptr(data) ? PlayerData::State::get(data) : -1;
+    if (shift) { PlayerData::SavedX::set(data, PlayerData::SavedX::get(data) - dx); PlayerData::SavedZ::set(data, PlayerData::SavedZ::get(data) - dz); }
+    orig(rdram, ctx);
+    if (shift) { PlayerData::SavedX::set(data, PlayerData::SavedX::get(data) + dx); PlayerData::SavedZ::set(data, PlayerData::SavedZ::get(data) + dz); }
+    if (debug && valid_ptr(data)) {
+        float after[7];
+        for (int i = 0; i < 7; i++) { const uint32_t b = rd32(data + LEDGE + 4u * i); std::memcpy(&after[i], &b, 4); }
+        const int state1 = PlayerData::State::get(data);
+        if (std::memcmp(before, after, sizeof(before)) != 0 || state1 != state0) {
+            const float py = after[1] + after[6] * (after[4] - after[1]); // the ledge's height where it was crossed
+            std::fprintf(stderr, "[hang] tick %u state %d -> %d pos %.1f %.1f %.1f ledge y %.1f (%+.1f) t %.2f extra %.2f %.2f\n", g_tick_count, state0, state1,
+                         Obj::PosX::get(obj), Obj::PosY::get(obj), Obj::PosZ::get(obj), py, py - Obj::PosY::get(obj), after[6], g_hang_shift.dx, g_hang_shift.dz);
+        }
+    }
 }
 
 } // namespace jfg
+
+JFG_WRAP(controlHangOK) {
+    jfg::hang_check(rdram, ctx, controlHangOK_orig);
+}
 
 // controlPlatform moves what stands on a platform with one objMoveXYZ call; jfg_platform_move marks it.
 static JfgCaller g_platform;

@@ -100,6 +100,7 @@ func_overlay_3_00014694_1EE9B74
 squadsGetFormationPosition
 explosionAddBlast
 controlPlatform
+controlHangOK
 objSetupObject
 objGetObjdef
 func_8000F978_10578

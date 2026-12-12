@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
@@ -792,6 +793,64 @@ extern "C" uint32_t jfg_frame_sync(uint8_t* rdram_, uint32_t frames) {
                         std::fprintf(stderr, "[jfg] reflect seg %d batch %d flags %08X tex %d y %d x[%d,%d] z[%d,%d] faces %d..%d (next vo %d)\n", i, b, flags, (int)TrackBatch::Texture::get(bt), y, x0, x1, z0, z1, fo, fn, vn);
                     }
                 }
+            }
+        }
+        // JFG_DEBUG_LEDGES=<secs> lists, once per level after that time, the ledge-top triangles (face flag 0x02) nearest the
+        // player: where a hero can hang (JFG-187).
+        static const char* const ledges = std::getenv("JFG_DEBUG_LEDGES");
+        static int done_l = -1, seen_l = -1, seen_ticks = 0;
+        const int lv_now = (int16_t)rd16(ADDR_currentLevel);
+        if (lv_now != seen_l) { seen_l = lv_now; seen_ticks = 0; } else seen_ticks++;
+        if (ledges != nullptr && done_l != lv_now && seen_ticks > 120 && g_cam.player != 0 && secs >= std::atof(ledges)) {
+            done_l = lv_now;
+            std::fprintf(stderr, "[ledges] level %d\n", lv_now);
+            const uint32_t track = rd32(0x800A0D60);
+            const float px = Obj::PosX::get(g_cam.player), pz = Obj::PosZ::get(g_cam.player);
+            struct L { float d; int x, y, z, seg; };
+            std::vector<L> found;
+            if (valid_ptr(track)) {
+                const int nseg = Track::SegmentCount::get(track);
+                const uint32_t segs = Track::Segments::get(track);
+                for (int i = 0; i < nseg; i++) {
+                    const uint32_t seg = segs + TrackSegment::Size * i;
+                    const uint32_t verts = TrackSegment::Verts::get(seg), tris = TrackSegment::Faces::get(seg), batches = TrackSegment::Batches::get(seg);
+                    const int nb = TrackSegment::BatchCount::get(seg);
+                    for (int b = 0; b < nb; b++) {
+                        const uint32_t bt = batches + TrackBatch::Size * b;
+                        const int vo = TrackBatch::VertOffset::get(bt), fo = TrackBatch::FaceOffset::get(bt), fn = TrackBatch::FaceOffset::get(bt + TrackBatch::Size);
+                        for (int f = fo; f < fn; f++) {
+                            const uint32_t face = tris + TrackFace::Size * f;
+                            if (!(TrackFace::Flags::get(face) & 0x02)) continue;
+                            int sx = 0, sy = 0, sz = 0;
+                            for (int k = 0; k < 3; k++) {
+                                const uint32_t v = verts + TrackVertex::Size * (vo + TrackFace::Vertex::get(face, k));
+                                sx += TrackVertex::X::get(v); sy += TrackVertex::Y::get(v); sz += TrackVertex::Z::get(v);
+                            }
+                            const float cx = sx / 3.0f, cz = sz / 3.0f;
+                            found.push_back({ std::sqrt((cx - px) * (cx - px) + (cz - pz) * (cz - pz)), sx / 3, sy / 3, sz / 3, i });
+                        }
+                    }
+                }
+            }
+            std::sort(found.begin(), found.end(), [](const L& a, const L& b) { return a.d < b.d; });
+            std::fprintf(stderr, "[ledges] %zu ledge-top triangles; player at %.0f %.0f\n", found.size(), px, pz);
+            for (size_t k = 0; k < found.size() && k < 60; k++) std::fprintf(stderr, "[ledges] %.0f away: %d %d %d seg %d\n", found[k].d, found[k].x, found[k].y, found[k].z, found[k].seg);
+        }
+        // JFG_DEBUG_TELEPORT_EVERY="period,dz" repeats the teleport every period seconds, dz further along z each time
+        // (repeated tries at slightly different places, e.g. walking off a ledge; JFG-187).
+        static const char* const tele_every = std::getenv("JFG_DEBUG_TELEPORT_EVERY");
+        static int tele_count = 0;
+        if (tele != nullptr && done_t && tele_every != nullptr && g_cam.player != 0) {
+            float t = 0, x = 0, y = 0, z = 0, period = 0, dz = 0;
+            std::sscanf(tele, "%f,%f,%f,%f", &t, &x, &y, &z);
+            std::sscanf(tele_every, "%f,%f", &period, &dz);
+            if (period > 0 && secs >= t + period * (tele_count + 1)) {
+                tele_count++;
+                z += dz * tele_count;
+                const uint32_t obj = g_cam.player, data = Obj::Data::get(obj);
+                Obj::PosX::set(obj, x); Obj::PosY::set(obj, y); Obj::PosZ::set(obj, z);
+                if (valid_ptr(data)) { PlayerData::SavedX::set(data, x); PlayerData::SavedY::set(data, y); PlayerData::SavedZ::set(data, z); }
+                std::fprintf(stderr, "[jfg] teleport %d to %.1f %.1f %.1f\n", tele_count, x, y, z);
             }
         }
         if (tele != nullptr && !done_t && g_cam.player != 0) {

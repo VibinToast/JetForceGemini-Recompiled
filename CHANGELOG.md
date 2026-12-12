@@ -14,6 +14,7 @@ are written here by hand and become that version's notes when it is released.
 
 ### Fixes
 
+- Catching and grabbing ledges no longer fails with Movement Speed above 100% or while sprinting (the Modern profiles use 110%).
 - Boss fights with dual-stick or mouse controls: after pausing while aiming far to one side, stepping left and right no longer goes off at an angle to the boss, and the reticle stays in the middle of the screen.
 
 ## v1.3.2 (2026-10-30)
