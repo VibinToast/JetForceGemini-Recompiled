@@ -362,7 +362,10 @@ static void rt64_init_hook(plume::RenderInterface* _interface, plume::RenderDevi
             initInfo.QueueFamily = queueFamily;
             initInfo.Queue = queue;
             initInfo.DescriptorPool = vulkanContext->descriptorPool;
-            initInfo.DescriptorPoolSize = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE; // JFG PORT: ImGui 1.92+ makes its own pool (more than one texture)
+            // JFG PORT: ImGui 1.92+ makes its own pool, one descriptor set per live texture: the font atlas and the mod
+            // overlay's (jfg_overlay.cpp: a white one, each picture, each string on screen). Its minimum of 8 ran out
+            // with a few strings shown, and every texture after that was drawn as a box of its colour (JFG-186).
+            initInfo.DescriptorPoolSize = 1024;
             initInfo.PipelineInfoMain.RenderPass = vulkanContext->renderPass;
             initInfo.PipelineInfoMain.Subpass = 0;
             initInfo.MinImageCount = 2;
