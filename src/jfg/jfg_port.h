@@ -389,6 +389,7 @@ struct LightingSettings {
     std::atomic<int> hifi_grass_density{ 100 }, hifi_grass_dry{ 0 }, hifi_grass_height{ 100 }, hifi_grass_reach{ 1300 }, hifi_grass_bright{ 100 }, hifi_flowers{ 2 }, hifi_grass_push_radius{ 42 }, hifi_grass_push_strength{ 100 };
     std::atomic<bool> hifi_water{ true };    // ... water: ripples, refraction, colour by depth, foam, caustics and glints
     std::atomic<int> hifi_water_ripple{ 100 }, hifi_water_speed{ 100 }, hifi_water_clarity{ 35 }, hifi_water_r{ 8 }, hifi_water_g{ 30 }, hifi_water_b{ 60 }, hifi_water_game{ 0 }, hifi_water_dark{ 20 };
+    std::atomic<int> hifi_water_tint{ 0 }; // ... the deep colour's hue over all of it, shallow too (%)
     std::atomic<int> hifi_water_refract{ 100 }, hifi_water_reflect{ 100 }, hifi_water_foam{ 100 }, hifi_water_caustics{ 100 }, hifi_water_glints{ 100 };
     std::atomic<int> hifi_water_rings{ 100 }; // rings from characters in it, in place of the game's ripple sprites (0 = those)
     std::atomic<bool> hifi_fire{ true };     // ... fire: glowing flames with soft edges, embers, smoke and heat haze
