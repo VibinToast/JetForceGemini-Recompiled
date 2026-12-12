@@ -375,11 +375,30 @@ void boss_controls(uint32_t obj, uint32_t pad, bool aiming) {
     constexpr int TURN_LIMIT = 0x1555;    // 30 degrees either side beyond that
     constexpr int PITCH_LIMIT = 0x2AAA;
     static uint32_t last_obj = 0, last_tick = 0;
-    static uint16_t centre = 0;
+    static uint16_t centre = 0, written = 0; // written: the rail yaw (+0x11C) as set here last tick
     static int reticle = 0, turn = 0;
     const uint32_t data = rd32(obj + 0x68);
     if (valid_ptr(data)) {
-        if (obj != last_obj || g_tick_count - last_tick > 3) { last_obj = obj; centre = rd16(obj); reticle = 0; turn = 0; }
+        // JFG_DEBUG_BOSS=2: the old behaviour (rail from the object's yaw, the game's turns dropped), for comparing.
+        static const bool old_rail = std::getenv("JFG_DEBUG_BOSS") != nullptr && std::atoi(std::getenv("JFG_DEBUG_BOSS")) == 2;
+        // Where the rail and the aim stand when this starts (a new fight, or again after a pause or anything else that
+        // stopped it for a few ticks). The rail is the body yaw (+0x11C); the object's yaw is the rail plus the extra
+        // turn set below. Taking the object's yaw as the rail (as before JFG-187) turned the rail by that extra turn,
+        // up to 30 degrees, for the rest of the fight whenever it restarted while aiming past the reticle's box: left
+        // and right then went off at an angle and the reticle sat off the screen's middle.
+        auto take_rail = [&]() {
+            if (old_rail) { centre = rd16(obj); turn = 0; return; }
+            centre = PlayerData::BodyYaw::get(data);
+            turn = std::clamp((int)(int16_t)(rd16(obj) - centre), -TURN_LIMIT, TURN_LIMIT);
+        };
+        if (obj != last_obj || g_tick_count - last_tick > 3) {
+            last_obj = obj;
+            take_rail();
+            reticle = old_rail ? 0 : std::clamp((int)PlayerData::ReticleYaw::get(data), -RETICLE_LIMIT, RETICLE_LIMIT);
+            written = PlayerData::BodyYaw::get(data);
+            static const bool log_start = std::getenv("JFG_DEBUG_BOSS") != nullptr;
+            if (log_start) std::fprintf(stderr, "[boss] tick %u start: rail %d turn %d reticle %d (object yaw %d)\n", g_tick_count, (int)(int16_t)centre, turn, reticle, (int)(int16_t)rd16(obj));
+        }
         // Right stick as aim movement, with the game's own dead zone and range (joyClamp), as in aim_controls.
         auto axis = [](float v) {
             const float a = (std::abs(v) * 78.0f - 6.0f) / 64.0f;
@@ -403,7 +422,13 @@ void boss_controls(uint32_t obj, uint32_t pad, bool aiming) {
             return;
         }
         // Back from the game's aim: the direct aim goes on from where the game left the body and the reticle.
-        if (game_had_aim) { game_had_aim = false; centre = rd16(obj); turn = 0; reticle = std::clamp((int)(int16_t)rd16(data + PlayerData::ReticleYaw::offset), -RETICLE_LIMIT, RETICLE_LIMIT); }
+        if (game_had_aim) { game_had_aim = false; take_rail(); written = PlayerData::BodyYaw::get(data); reticle = std::clamp((int)(int16_t)rd16(data + PlayerData::ReticleYaw::offset), -RETICLE_LIMIT, RETICLE_LIMIT); }
+        // The rail is held here, but the game may turn it itself between our ticks: a platform the character stands on
+        // turns it with the platform (controlPlatform adds its turn to +0x11C every tick, the final fight's floating
+        // platform). That turn is kept: without it the rail stayed where the fight began while the platform turned, so
+        // left and right went off at an angle to the boss and the reticle off the screen's middle (JFG-187).
+        const int16_t game_turn = old_rail ? 0 : (int16_t)(PlayerData::BodyYaw::get(data) - written);
+        centre = (uint16_t)(centre + game_turn);
         const int yaw_step = (int)std::lround(axis(stick_x) * YAW_RATE * frames * speed) + g_mouse_aim_x;
         // stick up = look up unless "Invert Aim Up/Down" is set; the view pitch value goes down to look up
         const int pitch_step = (int)std::lround(axis(g.invert_aim_y ? stick_y : -stick_y) * PITCH_RATE * frames * speed) + g_mouse_aim_y;
@@ -416,6 +441,7 @@ void boss_controls(uint32_t obj, uint32_t pad, bool aiming) {
         wr16(obj, (uint16_t)(centre + turn));
         wr16(data + PlayerData::BodyYawCopy::offset, centre);
         wr16(data + PlayerData::BodyYaw::offset, centre);
+        written = centre;
         for (uint32_t k : { PlayerData::ReticleYaw::offset, 0x1DCu, 0x246u }) wr16(data + k, (uint16_t)(int16_t)reticle);
         const int view = std::clamp((int)(int16_t)rd16(data + PlayerData::ViewPitch::offset) + (int)(int16_t)rd16(data + PlayerData::ReticlePitch::offset) - pitch_step, -PITCH_LIMIT, PITCH_LIMIT);
         wr16(data + PlayerData::ViewPitch::offset, (uint16_t)(int16_t)view);
@@ -425,8 +451,8 @@ void boss_controls(uint32_t obj, uint32_t pad, bool aiming) {
         static const bool log = std::getenv("JFG_DEBUG_BOSS") != nullptr; // tests: the turn, the game's camera and the character
         if (log) {
             const uint32_t c = ADDR_cameraActorArray + Camera::Size * (rd32(ADDR_cameraNo) & 3u);
-            std::fprintf(stderr, "[boss] tick %u reticle %d turn %d cam yaw %d pos %.0f %.0f %.0f char %.1f %.1f\n", g_tick_count, reticle, turn,
-                         (int)(int16_t)rd16(c), rdf(c + 0x0C), rdf(c + 0x10), rdf(c + 0x14), rdf(obj + 0x0C), rdf(obj + 0x14));
+            std::fprintf(stderr, "[boss] tick %u reticle %d turn %d rail %d game turn %d cam yaw %d pos %.0f %.0f %.0f char %.1f %.1f %.1f\n", g_tick_count, reticle, turn,
+                         (int)(int16_t)centre, (int)game_turn, (int)(int16_t)rd16(c), rdf(c + 0x0C), rdf(c + 0x10), rdf(c + 0x14), rdf(obj + 0x0C), rdf(obj + 0x10), rdf(obj + 0x14));
         }
     }
     last_tick = g_tick_count;
